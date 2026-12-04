@@ -199,6 +199,7 @@ fun RemoteScreen(vm: AppViewModel) {
                     ) { vm.powerOff() },
                 contentAlignment = Alignment.Center,
             ) {
+                PressGlow(powerInteraction, Modifier.matchParentSize(), maxAlpha = 0.5f, shape = CircleShape)
                 if (waking) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 } else {
@@ -764,6 +765,7 @@ private fun BigDpad(
                 ) { onButton("ENTER") },
             contentAlignment = Alignment.Center,
         ) {
+            PressGlow(okInteraction, Modifier.matchParentSize(), maxAlpha = 0.35f, shape = CircleShape)
             Text(
                 "OK",
                 fontSize = 30.sp,
@@ -833,7 +835,7 @@ private fun ColorPill(color: Color, modifier: Modifier = Modifier, onClick: () -
             ),
         contentAlignment = Alignment.Center,
     ) {
-        PressGlow(interaction, Modifier.matchParentSize(), maxAlpha = 0.45f)
+        PressGlow(interaction, Modifier.matchParentSize(), maxAlpha = 0.45f, shape = shape)
     }
 }
 

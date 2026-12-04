@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -108,12 +109,14 @@ fun Modifier.pressScale(
 /**
  * Flash branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
  * — o botão "acende" em branco sob o dedo e apaga ao soltar.
+ * O shape acompanha o botão (círculo, pílula…).
  */
 @Composable
 fun PressGlow(
     interactionSource: MutableInteractionSource,
     modifier: Modifier = Modifier,
     maxAlpha: Float = 0.7f,
+    shape: Shape = CircleShape,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
     val alpha by animateFloatAsState(
@@ -121,7 +124,7 @@ fun PressGlow(
         animationSpec = tween(100, easing = EaseOut),
         label = "pressGlow",
     )
-    Box(modifier.background(Color.White.copy(alpha = alpha)))
+    Box(modifier.background(Color.White.copy(alpha = alpha), shape))
 }
 
 /**
@@ -153,7 +156,7 @@ fun CircleButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        PressGlow(interaction, Modifier.matchParentSize())
+        PressGlow(interaction, Modifier.matchParentSize(), shape = shape)
         content()
     }
 }
@@ -195,7 +198,7 @@ fun PillButton(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
-        PressGlow(interaction, Modifier.matchParentSize())
+        PressGlow(interaction, Modifier.matchParentSize(), shape = shape)
         content()
     }
 }
