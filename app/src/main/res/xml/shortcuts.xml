@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="keyboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_keyboard"
+        android:shortcutShortLabel="@string/shortcut_keyboard_short"
+        android:shortcutLongLabel="@string/shortcut_keyboard_long">
+        <intent
+            android:action="com.michelloliveira.controlelg.action.OPEN_KEYBOARD"
+            android:targetPackage="com.michelloliveira.controlelg"
+            android:targetClass="com.michelloliveira.controlelg.MainActivity" />
+    </shortcut>
+</shortcuts>
