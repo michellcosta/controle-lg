@@ -232,19 +232,22 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         }
     }
 
-    /** Reconexão automática com backoff (usada quando cai sem ter sido manual) */
+    /** Reconexão automática com sonda: só dispara o connect se a TV
+     *  responder na rede (sem martelar contra TV desligada) */
     fun scheduleReconnect() {
         if (manualClose) return
         val ip = repo.tvIp ?: return
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             var wait = 2000L
-            repeat(5) {
+            repeat(4) {
                 delay(wait)
                 if (state.value == TvConnectionState.Connected) return@launch
-                connect(ip)
-                if (state.value == TvConnectionState.Connected) return@launch
-                wait = (wait * 2).coerceAtMost(30000L)
+                if (probeAlive(ip)) {
+                    connect(ip)
+                    if (state.value == TvConnectionState.Connected) return@launch
+                }
+                wait = (wait * 2).coerceAtMost(20000L)
             }
         }
     }
@@ -305,10 +308,48 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         pointer.close()
         pointerPath = null
         if (state.value != TvConnectionState.Disconnected) {
-            // TV desligou pelo controle: vai para "TV desligada" sem tempestade
-            // de retries — a sonda do onAppResume cuida da reconexão
             state.value = TvConnectionState.Disconnected
         }
+        // reconexão com sonda: no máximo 3 tentativas, cada uma só dispara
+        // o connect se a TV responder na rede (sem tempestade contra TV desligada)
+        scheduleReconnect()
+    }
+
+    /**
+     * Garante que a conexão está viva e válida — chamado ao voltar para o app.
+     * - "Conectado" mas socket morto (app congelado em segundo plano): valida
+     *   com um ping SSAP curto e reconecta se não responder
+     * - Desconectado e TV viva na rede: reconecta
+     */
+    suspend fun ensureAlive() {
+        val ip = repo.tvIp ?: return
+        when (state.value) {
+            is TvConnectionState.Connected -> {
+                val vivo = withTimeoutOrNull(2500) {
+                    call("ssap://system/ping") != null
+                } ?: false
+                if (!vivo) {
+                    Log.w(TAG, "conexão zumbi detectada — reconectando")
+                    onSocketDeadInternal()
+                    if (probeAlive(ip)) connect(ip)
+                }
+            }
+            is TvConnectionState.Disconnected, is TvConnectionState.Failed -> {
+                if (probeAlive(ip)) connect(ip)
+            }
+            else -> {}
+        }
+    }
+
+    /** Derruba sem mudar o estado visível (uso interno da recuperação) */
+    private fun onSocketDeadInternal() {
+        manualClose = true
+        reconnectJob?.cancel()
+        ws?.cancel()
+        ws = null
+        pointer.close()
+        pointerPath = null
+        registered = CompletableDeferred()
     }
 
     private suspend fun sendRegister(pairingMode: String) {
@@ -458,7 +499,14 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         pending[id] = deferred
         socket.send(requestMessage("request", uri, payload, id))
         return try {
-            withTimeoutOrNull(15000) { deferred.await() }
+            val result = withTimeoutOrNull(15000) { deferred.await() }
+            if (result == null && state.value is TvConnectionState.Connected) {
+                // timeout sem resposta com estado "Conectado": socket zumbi —
+                // derruba e dispara a reconexão com sonda
+                Log.w(TAG, "call $uri sem resposta — socket aparentemente morto")
+                onSocketDead(sessionId)
+            }
+            result
         } catch (_: Exception) {
             null
         } finally {
