@@ -467,7 +467,11 @@ fun RemoteScreen(vm: AppViewModel) {
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 vm.markPillsHintLearned()
-                                vm.openAppPicker()
+                                if (app.id == "com.saimo.tv") {
+                                    vm.openSaimoSheet()
+                                } else {
+                                    vm.openAppPicker()
+                                }
                             },
                         ) {
                             AppBrand(app)

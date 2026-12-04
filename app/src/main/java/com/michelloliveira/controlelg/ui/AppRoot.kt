@@ -49,6 +49,7 @@ fun AppRoot(vm: AppViewModel) {
     val showSettings by vm.showSettings.collectAsState()
     val showYouTube by vm.showYouTube.collectAsState()
     val showAppPicker by vm.showAppPicker.collectAsState()
+    val showSaimoSheet by vm.showSaimoSheet.collectAsState()
     val connected = conn is TvConnectionState.Connected
 
     val context = LocalContext.current
@@ -134,6 +135,13 @@ fun AppRoot(vm: AppViewModel) {
                 ),
             ) {
                 AppPickerOverlay(vm)
+            }
+
+            // sheet: ações do Saimo TV (canal, título, busca)
+            if (showSaimoSheet && connected) {
+                ModalBottomSheet(onDismissRequest = { vm.closeSaimoSheet() }) {
+                    SaimoSheetContent(vm)
+                }
             }
         }
     }

@@ -565,6 +565,17 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
     suspend fun launchApp(appId: String) =
         call("ssap://com.webos.applicationManager/launch", JSONObject().put("id", appId))
 
+    /** Lança um app com ordens em params (JSON) — usado pela integração Saimo. */
+    suspend fun launchApp(appId: String, params: JSONObject?): JSONObject? {
+        val payload = JSONObject().put("id", appId)
+        if (params != null && params.length() > 0) payload.put("params", params)
+        return call("ssap://com.webos.applicationManager/launch", payload)
+    }
+
+    /** Lança o Saimo TV com uma ordem (JSON em params do webOS). */
+    suspend fun launchSaimo(params: JSONObject): JSONObject? =
+        launchApp("com.saimo.tv", params)
+
     suspend fun listApps(): List<TvApp> {
         val r = call("ssap://com.webos.applicationManager/listLaunchPoints") ?: return emptyList()
         val arr = r.optJSONArray("launchPoints") ?: return emptyList()

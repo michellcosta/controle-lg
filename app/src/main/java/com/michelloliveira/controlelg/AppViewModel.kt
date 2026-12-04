@@ -117,6 +117,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.pillsHintDone = true
         }
     }
+
+    // ----------------------------------------------------- Saimo TV (Lounge params)
+
+    private val saimoAppId = "com.saimo.tv"
+    val showSaimoSheet = MutableStateFlow(false)
+    val saimoError = MutableStateFlow<String?>(null)
+
+    fun openSaimoSheet() {
+        saimoError.value = null
+        showSaimoSheet.value = true
+    }
+
+    fun closeSaimoSheet() {
+        showSaimoSheet.value = false
+    }
+
+    /** Executa uma ordem no Saimo; avisa na home se o app não estiver instalado */
+    private fun saimoExec(params: JSONObject, okMsg: String? = null) = launchTv {
+        val r = tv.launchSaimo(params)
+        val falhou = r == null ||
+            r.has("errorText") ||
+            (r.has("returnValue") && !r.optBoolean("returnValue"))
+        voiceStatus.value = if (falhou) {
+            "Saimo TV não instalada nesta TV"
+        } else {
+            okMsg ?: "Comando enviado ao Saimo"
+        }
+    }
+
+    fun abrirSaimo() = launchTv { tv.launchApp(saimoAppId) }
+
+    fun saimoAbrirCanal(nome: String) = saimoExec(
+        JSONObject().put("acao", "abrirCanal").put("nome", nome),
+        "Canal \"$nome\" no Saimo",
+    )
+
+    fun saimoAbrirTitulo(titulo: String, tipo: String) = saimoExec(
+        JSONObject().put("acao", "abrirTitulo")
+            .put("titulo", titulo)
+            .put("tipo", tipo), // "movie" ou "series"
+        "\"$titulo\" no Saimo",
+    )
+
+    fun saimoBuscar(texto: String) = saimoExec(
+        JSONObject().put("acao", "buscar").put("texto", texto),
+        "Busca \"$texto\" no Saimo",
+    )
     val waking = MutableStateFlow(false)
     val apps = MutableStateFlow<List<TvApp>>(emptyList())
     val channels = MutableStateFlow<List<TvChannel>>(emptyList())
