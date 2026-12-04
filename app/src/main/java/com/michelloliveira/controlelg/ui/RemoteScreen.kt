@@ -18,6 +18,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -154,8 +157,9 @@ fun RemoteScreen(vm: AppViewModel) {
     ) {
         val dpadSize = minOf(
             maxWidth * 0.55f,
-            maxHeight * 0.27f,
-        ).coerceIn(168.dp, 252.dp)
+            maxHeight * 0.30f,
+        ).coerceIn(160.dp, 252.dp)
+        val maxH = maxHeight
         val midCircle = (maxWidth * 0.155f).coerceIn(48.dp, 64.dp)
         val sideCircle = (maxWidth * 0.125f).coerceIn(44.dp, 54.dp)
         val mediaCircle = (maxWidth * 0.105f).coerceIn(40.dp, 48.dp)
@@ -164,7 +168,6 @@ fun RemoteScreen(vm: AppViewModel) {
         Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -295,6 +298,9 @@ fun RemoteScreen(vm: AppViewModel) {
 
         // ------------------ volume | [D-pad ⇄ touchpad grande] | canais
         Row(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -328,23 +334,30 @@ fun RemoteScreen(vm: AppViewModel) {
             AnimatedContent(
                 targetState = magicMode,
                 transitionSpec = {
-                    val enter = fadeIn(tween(280, easing = EaseInOut)) + scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = tween(280, easing = EaseInOut),
-                    )
-                    val exit = fadeOut(tween(150, easing = EaseOut)) + scaleOut(
-                        targetScale = 0.94f,
-                        animationSpec = tween(150, easing = EaseOut),
-                    )
-                    enter togetherWith exit
+                    // novo controle desce do alternador e sai para baixo,
+                    // com o contêiner animando a altura junto (SizeTransform)
+                    val enter = fadeIn(tween(260, easing = EaseOut)) +
+                        slideInVertically(
+                            animationSpec = tween(260, easing = EaseInOut),
+                            initialOffsetY = { it / 10 },
+                        ) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = EaseOut))
+                    val exit = fadeOut(tween(140, easing = EaseOut)) +
+                        slideOutVertically(
+                            animationSpec = tween(140, easing = EaseOut),
+                            targetOffsetY = { it / 12 },
+                        ) +
+                        scaleOut(targetScale = 0.96f, animationSpec = tween(140, easing = EaseOut))
+                    (enter togetherWith exit) using SizeTransform { _, _ ->
+                        tween(300, easing = EaseInOut)
+                    }
                 },
                 modifier = Modifier.weight(1f),
                 label = "controlMode",
             ) { magic ->
                 if (magic) {
-                    val magicHeight = (dpadSize * 1.5f).coerceIn(250.dp, 400.dp)
+                    // touchpad flexível: ocupa o espaço restante da tela
                     TouchpadSurface(
-                        height = magicHeight,
                         showHint = !hintsDone,
                         onFirstMove = { vm.markTouchpadHintsLearned() },
                         onMove = { dx, dy -> vm.pointerMove(dx, dy) },
@@ -352,9 +365,14 @@ fun RemoteScreen(vm: AppViewModel) {
                         onClick = { vm.pointerClick() },
                     )
                 } else {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         BigDpad(
-                            size = dpadSize,
+                            size = dpadSize.coerceAtMost(maxH * 0.8f),
                             onButton = { vm.sendButton(it) },
                         )
                     }
@@ -434,16 +452,6 @@ fun RemoteScreen(vm: AppViewModel) {
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        // ------------------------------------------------ botões coloridos
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ColorPill(Color(0xFFE5484D), Modifier.weight(1f)) { buzz(); vm.sendButton("RED") }
-            ColorPill(Color(0xFF3DBE5B), Modifier.weight(1f)) { buzz(); vm.sendButton("GREEN") }
-            ColorPill(Color(0xFFF5C518), Modifier.weight(1f)) { buzz(); vm.sendButton("YELLOW") }
-            ColorPill(Color(0xFF4E7CF6), Modifier.weight(1f)) { buzz(); vm.sendButton("BLUE") }
-        }
-
         Spacer(Modifier.height(14.dp))
 
         // ------------------------------------------------- pílulas de apps
@@ -480,7 +488,20 @@ fun RemoteScreen(vm: AppViewModel) {
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // ------------------------------------------------ botões coloridos
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+        ) {
+            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("RED") }
+            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("GREEN") }
+            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("YELLOW") }
+            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("BLUE") }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         // ---------------------------------------------- mídia
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -763,7 +784,6 @@ private fun ColorPill(color: Color, modifier: Modifier = Modifier, onClick: () -
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
-            .height(46.dp)
             .pressScale(interaction, 0.93f)
             .background(color, shape)
             .border(1.dp, Stroke, shape)
@@ -814,7 +834,7 @@ private const val TOUCH_SENSITIVITY = 0.5f
  */
 @Composable
 private fun TouchpadSurface(
-    height: androidx.compose.ui.unit.Dp = 140.dp,
+    height: androidx.compose.ui.unit.Dp? = null,
     showHint: Boolean = true,
     onFirstMove: (() -> Unit)? = null,
     onMove: (Int, Int) -> Unit,
@@ -874,7 +894,7 @@ private fun TouchpadSurface(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(height)
+            .then(if (height != null) Modifier.height(height) else Modifier.fillMaxHeight())
             .background(
                 Brush.verticalGradient(listOf(Color(0xFF1E2531), Color(0xFF141922))),
                 shape,

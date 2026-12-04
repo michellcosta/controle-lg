@@ -21,8 +21,8 @@ android {
         applicationId = "com.michelloliveira.controlelg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.2"
+        versionCode = 3
+        versionName = "1.0.3"
         buildConfigField("String", "YT_API_KEY", "\"$ytApiKey\"")
     }
 
