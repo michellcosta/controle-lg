@@ -1,5 +1,7 @@
 package com.michelloliveira.controlelg.ui
 
+import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,13 +13,20 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.tv.TvConnectionState
 import com.michelloliveira.controlelg.ui.theme.EaseOut
@@ -39,7 +48,19 @@ fun AppRoot(vm: AppViewModel) {
     val showApps by vm.showApps.collectAsState()
     val showSettings by vm.showSettings.collectAsState()
     val showYouTube by vm.showYouTube.collectAsState()
+    val showAppPicker by vm.showAppPicker.collectAsState()
     val connected = conn is TvConnectionState.Connected
+
+    val context = LocalContext.current
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    // botão voltar do Android: fecha overlays antes de sair;
+    // na home, pergunta se quer sair do app
+    BackHandler(enabled = showYouTube) { vm.toggleYouTubeOverlay() }
+    BackHandler(enabled = showAppPicker) { vm.closeAppPicker() }
+    BackHandler(enabled = showApps) { vm.closeAppsOverlay() }
+    BackHandler(enabled = showSettings) { vm.closeSettingsOverlay() }
+    BackHandler(enabled = connected && !showExitDialog) { showExitDialog = true }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         // respeita barra de status e barra de gestos (targetSdk 35 desenha
@@ -99,6 +120,21 @@ fun AppRoot(vm: AppViewModel) {
             ) {
                 YouTubeOverlay(vm)
             }
+
+            // overlay: seletor dos apps favoritos da home
+            AnimatedVisibility(
+                visible = showAppPicker && connected,
+                enter = fadeIn(tween(220, easing = EaseOut)) + scaleIn(
+                    initialScale = 0.96f,
+                    animationSpec = tween(220, easing = EaseOut),
+                ),
+                exit = fadeOut(tween(150, easing = EaseOut)) + scaleOut(
+                    targetScale = 0.96f,
+                    animationSpec = tween(150, easing = EaseOut),
+                ),
+            ) {
+                AppPickerOverlay(vm)
+            }
         }
     }
 
@@ -112,5 +148,24 @@ fun AppRoot(vm: AppViewModel) {
         ModalBottomSheet(onDismissRequest = { vm.closeNumberSheet() }) {
             NumberSheetContent(vm)
         }
+    }
+
+    // confirmação de saída
+    if (showExitDialog && connected) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Sair do app?") },
+            text = { Text("Deseja realmente sair do Controle LG?") },
+            confirmButton = {
+                TextButton(onClick = { (context as? Activity)?.finish() }) {
+                    Text("Sair")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 }

@@ -131,6 +131,7 @@ import kotlin.math.sign
 @Composable
 fun RemoteScreen(vm: AppViewModel) {
     val haptic = LocalHapticFeedback.current
+    val buzz: () -> Unit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     val conn by vm.tv.state.collectAsState()
     val waking by vm.waking.collectAsState()
     val apps by vm.apps.collectAsState()
@@ -139,6 +140,8 @@ fun RemoteScreen(vm: AppViewModel) {
     val hintsDone by vm.touchpadHintsDone.collectAsState()
     val ytResults by vm.ytResults.collectAsState()
     val voiceStatus by vm.voiceStatus.collectAsState()
+    val featuredIds by vm.featuredIds.collectAsState()
+    val pillsHintDone by vm.pillsHintDone.collectAsState()
 
     var volumeSheet by remember { mutableStateOf(false) }
 
@@ -422,10 +425,30 @@ fun RemoteScreen(vm: AppViewModel) {
             }
         }
 
+        Spacer(Modifier.height(12.dp))
+
+        // ------------------------------------------------ botões coloridos
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ColorPill(Color(0xFFE5484D), Modifier.weight(1f)) { buzz(); vm.sendButton("RED") }
+            ColorPill(Color(0xFF3DBE5B), Modifier.weight(1f)) { buzz(); vm.sendButton("GREEN") }
+            ColorPill(Color(0xFFF5C518), Modifier.weight(1f)) { buzz(); vm.sendButton("YELLOW") }
+            ColorPill(Color(0xFF4E7CF6), Modifier.weight(1f)) { buzz(); vm.sendButton("BLUE") }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ------------------------- utilidades: QMENU / config TV / info / input
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            UtilityPill("QMENU", Modifier.weight(1f)) { buzz(); vm.sendButton("QMENU") }
+            UtilityPill("Config", Modifier.weight(1f)) { buzz(); vm.sendButton("SETTINGS") }
+            UtilityPill("Info", Modifier.weight(1f)) { buzz(); vm.sendButton("INFO") }
+            UtilityPill("Input", Modifier.weight(1f)) { buzz(); vm.sendButton("INPUT") }
+        }
+
         Spacer(Modifier.height(14.dp))
 
         // ------------------------------------------------- pílulas de apps
-        val featured = remember(apps) { pickFeaturedApps(apps) }
+        val featured = remember(apps, featuredIds) { vm.featuredPills() }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             featured.forEachIndexed { i, app ->
                 Box(Modifier.weight(1f)) {
@@ -433,13 +456,29 @@ fun RemoteScreen(vm: AppViewModel) {
                         PillButton(
                             modifier = Modifier.fillMaxWidth(),
                             heightDp = 52.dp,
-                            onClick = { vm.launchApp(app.id) },
+                            onClick = { buzz(); vm.launchApp(app.id) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                vm.markPillsHintLearned()
+                                vm.openAppPicker()
+                            },
                         ) {
                             AppBrand(app)
                         }
                     }
                 }
             }
+        }
+        if (!pillsHintDone && featured.isNotEmpty()) {
+            Text(
+                "segure um app para editar os favoritos",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF6B7480),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -716,6 +755,54 @@ private fun DPadArrow(
     }
 }
 
+// ------------------------------------------------- pílulas utilitárias
+
+/** Pílula colorida (botões coloridos do controle) */
+@Composable
+private fun ColorPill(color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .height(46.dp)
+            .pressScale(interaction, 0.93f)
+            .background(color, shape)
+            .border(1.dp, Stroke, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {}
+}
+
+/** Pílula utilitária pequena com rótulo (QMENU, Config, Info…) */
+@Composable
+private fun UtilityPill(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .height(46.dp)
+            .pressScale(interaction, 0.93f)
+            .background(buttonGradient(), shape)
+            .border(1.dp, Stroke, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color(0xFFE6EAF0),
+        )
+    }
+}
+
 // --------------------------------------------------------------- touchpad
 
 /** velocidade do cursor: fração do movimento do dedo enviada à TV */
@@ -847,7 +934,7 @@ private fun TouchpadSurface(
 
 // ------------------------------------------------------------------- apps
 
-/** marca do app na pílula (Netflix/Prime/YouTube ganham logo desenhado) */
+/** marca do app na pílula: texto estilizado como o wordmark oficial */
 @Composable
 private fun AppBrand(app: TvApp) {
     val id = app.id.lowercase()
@@ -856,6 +943,43 @@ private fun AppBrand(app: TvApp) {
         id.contains("netflix") || title.contains("netflix") -> BrandNetflix()
         id.contains("amazon") || id.contains("prime") || title.contains("prime") -> BrandPrime()
         id.contains("youtube") || title.contains("youtube") -> BrandYouTube()
+        id.contains("crunchyroll") || title.contains("crunchyroll") -> Text(
+            "CRUNCHYROLL",
+            color = Color(0xFFF47521),
+            fontWeight = FontWeight.Black,
+            fontSize = 12.sp,
+            letterSpacing = 1.sp,
+        )
+        id.contains("globoplay") || id.contains("globo") || title.contains("globoplay") -> Text(
+            "globoplay",
+            color = Color(0xFFF04B4B),
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+        )
+        id.contains("disney") || title.contains("disney") -> Text(
+            "Disney+",
+            color = Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = 16.sp,
+        )
+        id == "max" || id.contains("hbo") || title == "max" || title.contains("hbo max") -> Text(
+            "Max",
+            color = Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = 17.sp,
+        )
+        id.contains("paramount") || title.contains("paramount") -> Text(
+            "Paramount+",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+        )
+        id.contains("saimo") || title.contains("saimo") -> Text(
+            "Saimo TV",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+        )
         else -> Text(
             app.title,
             fontWeight = FontWeight.SemiBold,
@@ -863,21 +987,6 @@ private fun AppBrand(app: TvApp) {
             maxLines = 1,
         )
     }
-}
-
-/** escolhe até 3 apps em destaque priorizando Netflix/Prime/YouTube */
-private fun pickFeaturedApps(apps: List<TvApp>): List<TvApp> {
-    if (apps.isEmpty()) return emptyList()
-    val find: (String) -> TvApp? = { keyword ->
-        apps.firstOrNull {
-            it.id.contains(keyword, true) || it.title.contains(keyword, true)
-        }
-    }
-    val netflix = find("netflix")
-    val prime = find("amazon") ?: find("prime")
-    val youtube = find("youtube")
-    val result = listOfNotNull(prime, netflix, youtube).distinctBy { it.id }
-    return if (result.isNotEmpty()) result else apps.take(3)
 }
 
 // ------------------------------------------------- alternador de controle

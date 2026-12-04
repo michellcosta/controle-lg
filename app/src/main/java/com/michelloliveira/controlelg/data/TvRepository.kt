@@ -66,6 +66,20 @@ class TvRepository(context: Context) {
         get() = prefs.getBoolean(KEY_HINTS, false)
         set(v) = prefs.edit().putBoolean(KEY_HINTS, v).apply()
 
+    /** IDs dos apps favoritos da home, em ordem (ex.: netflix,youtube) */
+    var featuredIds: List<String>
+        get() = prefs.getString(KEY_FEATURED, null)
+            ?.split(",")?.filter { it.isNotBlank() }
+            ?: emptyList()
+        set(v) = prefs.edit()
+            .putString(KEY_FEATURED, if (v.isEmpty()) null else v.joinToString(","))
+            .apply()
+
+    /** dica de long-press nas pílulas já usada */
+    var pillsHintDone: Boolean
+        get() = prefs.getBoolean(KEY_PILLS_HINT, false)
+        set(v) = prefs.edit().putBoolean(KEY_PILLS_HINT, v).apply()
+
     // -------------------------------------------------- YouTube Lounge
 
     var ytScreenId: String?
@@ -121,6 +135,8 @@ class TvRepository(context: Context) {
         const val KEY_PAIRED = "tv_paired"
         const val KEY_MAGIC = "ui_magic_mode"
         const val KEY_HINTS = "ui_touchpad_hints_done"
+        const val KEY_FEATURED = "ui_featured_apps"
+        const val KEY_PILLS_HINT = "ui_pills_hint_done"
         const val KEY_YT_SCREEN = "yt_screen_id"
         const val KEY_YT_TOKEN = "yt_lounge_token"
         const val KEY_YT_NAME = "yt_name"

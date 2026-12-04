@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -102,32 +103,44 @@ fun CircleButton(
 }
 
 /** Pílula premium (largura flexível) com o mesmo acabamento. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     heightDp: Dp = 56.dp,
     pressedScale: Float = 0.97f,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(20.dp)
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            onClick = onClick,
+        )
+    }
     Box(
         modifier
             .height(heightDp)
             .pressScale(interaction, pressedScale)
-            .background(buttonGradient(), shape = shape)
+            .background(buttonGradient(), shape)
             .border(1.dp, Stroke, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-            ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            },
+            .then(clickModifier),
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        content()
+    }
 }
 
 // ----------------------------------------------------- entrada em cascata

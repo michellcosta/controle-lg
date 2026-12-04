@@ -51,6 +51,72 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             repo.touchpadHintsDone = true
         }
     }
+
+    // --------------------------------------------- apps favoritos da home
+
+    val featuredIds = MutableStateFlow(repo.featuredIds)
+    val pillsHintDone = MutableStateFlow(repo.pillsHintDone)
+    val showAppPicker = MutableStateFlow(false)
+    val pickerSelected = MutableStateFlow<List<String>>(emptyList())
+
+    /** pílulas da home: favoritos salvos ou padrão (prime/netflix/youtube) */
+    fun featuredPills(): List<TvApp> {
+        val byId = apps.value.associateBy { it.id }
+        val chosen = featuredIds.value.mapNotNull(byId::get)
+        if (chosen.isNotEmpty()) return chosen
+        return defaultPicks(apps.value)
+    }
+
+    private fun defaultPicks(apps: List<TvApp>): List<TvApp> {
+        if (apps.isEmpty()) return emptyList()
+        val find: (String) -> TvApp? = { kw ->
+            apps.firstOrNull { it.id.contains(kw, true) || it.title.contains(kw, true) }
+        }
+        val netflix = find("netflix")
+        val prime = find("amazon") ?: find("prime")
+        val youtube = find("youtube")
+        val r = listOfNotNull(prime, netflix, youtube).distinctBy { it.id }
+        return if (r.isNotEmpty()) r else apps.take(3)
+    }
+
+    fun openAppPicker() {
+        if (apps.value.isEmpty()) loadApps()
+        val byId = apps.value.associateBy { it.id }
+        val current = featuredIds.value
+            .mapNotNull(byId::get)
+            .ifEmpty { defaultPicks(apps.value) }
+        pickerSelected.value = current.map { it.id }
+        showAppPicker.value = true
+    }
+
+    fun closeAppPicker() {
+        showAppPicker.value = false
+    }
+
+    /** marca/desmarca um app no seletor (máximo 3) */
+    fun togglePickerApp(id: String) {
+        val cur = pickerSelected.value.toMutableList()
+        if (cur.contains(id)) {
+            cur.remove(id)
+        } else if (cur.size < 3) {
+            cur.add(id)
+        }
+        pickerSelected.value = cur
+    }
+
+    fun savePickerApps() {
+        featuredIds.value = pickerSelected.value
+        repo.featuredIds = featuredIds.value
+        markPillsHintLearned()
+        showAppPicker.value = false
+    }
+
+    fun markPillsHintLearned() {
+        if (!pillsHintDone.value) {
+            pillsHintDone.value = true
+            repo.pillsHintDone = true
+        }
+    }
     val waking = MutableStateFlow(false)
     val apps = MutableStateFlow<List<TvApp>>(emptyList())
     val channels = MutableStateFlow<List<TvChannel>>(emptyList())

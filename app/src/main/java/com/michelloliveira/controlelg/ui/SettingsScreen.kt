@@ -16,6 +16,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +72,19 @@ fun SettingsScreen(vm: AppViewModel) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(top = 8.dp),
         )
+
+        Spacer(Modifier.height(24.dp))
+
+        // ------------------------------------- apps favoritos da home
+        Text("Apps da barra inicial", style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(
+            onClick = { vm.openAppPicker() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+        ) {
+            Text("Escolher apps (até 3)")
+        }
 
         Spacer(Modifier.height(24.dp))
 
@@ -161,15 +175,6 @@ fun SettingsScreen(vm: AppViewModel) {
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        if (updates.available == null && !updates.checking && updates.error == null) {
-            Text(
-                "Para a família atualizar sozinha: publique uma release no GitHub " +
-                    "(tag vX.Y.Z com número maior que a atual) anexando o app-release.apk.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
             )
         }
 
