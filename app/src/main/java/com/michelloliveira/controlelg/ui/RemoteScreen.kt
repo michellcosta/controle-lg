@@ -114,6 +114,7 @@ import com.michelloliveira.controlelg.ui.components.BrandPrime
 import com.michelloliveira.controlelg.ui.components.BrandYouTube
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
+import com.michelloliveira.controlelg.ui.components.PressGlow
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.EaseInOut
@@ -831,7 +832,9 @@ private fun ColorPill(color: Color, modifier: Modifier = Modifier, onClick: () -
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
-    ) {}
+    ) {
+        PressGlow(interaction, Modifier.matchParentSize(), maxAlpha = 0.45f)
+    }
 }
 
 /** Pílula utilitária pequena com rótulo (QMENU, Config, Info…) */
@@ -852,6 +855,7 @@ private fun UtilityPill(label: String, modifier: Modifier = Modifier, onClick: (
             ),
         contentAlignment = Alignment.Center,
     ) {
+        PressGlow(interaction, Modifier.matchParentSize())
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,

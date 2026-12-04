@@ -1,7 +1,9 @@
 package com.michelloliveira.controlelg.ui.components
 
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,24 +39,26 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.os.Build
+import android.os.VibrationEffect
 import com.michelloliveira.controlelg.ui.theme.EaseOut
 import com.michelloliveira.controlelg.ui.theme.Stroke
 import com.michelloliveira.controlelg.ui.theme.buttonGradient
-import com.michelloliveira.controlelg.ui.theme.pressSpring
 import kotlinx.coroutines.delay
 
 // ------------------------------------------------------- resposta ao toque
 
 /**
- * Feedback de pressão com spring: o elemento encolhe visivelmente quando
- * pressionado e volta com leve momentum — e dispara a vibração padrão de
- * botão do Android (VIRTUAL_KEY) no instante em que o dedo pousa.
+ * Feedback de pressão com spring: o elemento encolhe quando pressionado
+ * e volta com leve momentum — e dispara vibração direta pelo serviço
+ * (funciona mesmo com o "feedback de toque" desativado no sistema).
  */
 @Composable
 fun Modifier.pressScale(
@@ -62,7 +66,7 @@ fun Modifier.pressScale(
     pressedScale: Float = 0.96f,
     hapticOnPress: Boolean = true,
 ): Modifier {
-    val view = LocalView.current
+    val context = LocalContext.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
@@ -71,13 +75,53 @@ fun Modifier.pressScale(
     )
     LaunchedEffect(pressed) {
         if (pressed && hapticOnPress) {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            // EFFECT_CLICK: o "toc" de qualidade dos botões nativos
+            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
+                    as? android.os.VibratorManager
+                manager?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            vibrator?.vibrate(
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.os.VibrationEffect.createPredefined(
+                        android.os.VibrationEffect.EFFECT_CLICK,
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    android.os.VibrationEffect.createOneShot(
+                        30,
+                        android.os.VibrationEffect.DEFAULT_AMPLITUDE,
+                    )
+                },
+            )
         }
     }
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
+}
+
+/**
+ * Flash branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
+ * — o botão "acende" em branco sob o dedo e apaga ao soltar.
+ */
+@Composable
+fun PressGlow(
+    interactionSource: MutableInteractionSource,
+    modifier: Modifier = Modifier,
+    maxAlpha: Float = 0.7f,
+) {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed) maxAlpha else 0f,
+        animationSpec = tween(100, easing = EaseOut),
+        label = "pressGlow",
+    )
+    Box(modifier.background(Color.White.copy(alpha = alpha)))
 }
 
 /**
@@ -94,21 +138,24 @@ fun CircleButton(
 ) {
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
+    val shape = CircleShape
     Box(
         modifier
             .size(sizeDp)
             .pressScale(interaction, pressedScale)
-            .background(buttonGradient(), shape = CircleShape)
-            .border(1.dp, Stroke, CircleShape)
+            .background(buttonGradient(), shape)
+            .border(1.dp, Stroke, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
             ) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        PressGlow(interaction, Modifier.matchParentSize())
+        content()
+    }
 }
 
 /** Pílula premium (largura flexível) com o mesmo acabamento. */
@@ -148,6 +195,7 @@ fun PillButton(
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
+        PressGlow(interaction, Modifier.matchParentSize())
         content()
     }
 }
