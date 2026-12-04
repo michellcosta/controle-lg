@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Controle LG</string>
+    <string name="shortcut_keyboard_short">Digitar na TV</string>
+    <string name="shortcut_keyboard_long">Abrir teclado da TV</string>
+</resources>

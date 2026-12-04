@@ -1,0 +1,568 @@
+package com.michelloliveira.controlelg
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.michelloliveira.controlelg.data.TvRepository
+import com.michelloliveira.controlelg.tv.DiscoveredTv
+import com.michelloliveira.controlelg.tv.Lounge
+import com.michelloliveira.controlelg.tv.Ssdp
+import com.michelloliveira.controlelg.tv.TvApp
+import com.michelloliveira.controlelg.tv.TvChannel
+import com.michelloliveira.controlelg.tv.TvClient
+import com.michelloliveira.controlelg.tv.TvConnectionState
+import com.michelloliveira.controlelg.tv.TvNetwork
+import com.michelloliveira.controlelg.tv.Wol
+import com.michelloliveira.controlelg.update.Updates
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val repo = TvRepository(app)
+    val tv = TvClient(app, repo)
+
+    val keyboardSheet = MutableStateFlow(false)
+    val numberSheet = MutableStateFlow(false)
+    val showApps = MutableStateFlow(false)
+    val showSettings = MutableStateFlow(false)
+    val showYouTube = MutableStateFlow(false)
+
+    /** modo do controle: true = mágico (touchpad grande), false = clássico (D-pad) */
+    val magicMode = MutableStateFlow(repo.magicMode)
+
+    fun setMagicMode(enabled: Boolean) {
+        magicMode.value = enabled
+        repo.magicMode = enabled
+    }
+
+    /** dicas do touchpad: legenda some depois do primeiro arrasto real */
+    val touchpadHintsDone = MutableStateFlow(repo.touchpadHintsDone)
+
+    fun markTouchpadHintsLearned() {
+        if (!touchpadHintsDone.value) {
+            touchpadHintsDone.value = true
+            repo.touchpadHintsDone = true
+        }
+    }
+    val waking = MutableStateFlow(false)
+    val apps = MutableStateFlow<List<TvApp>>(emptyList())
+    val channels = MutableStateFlow<List<TvChannel>>(emptyList())
+    val discovering = MutableStateFlow(false)
+    val discovered = MutableStateFlow<List<DiscoveredTv>>(emptyList())
+
+    val savedModelName get() = repo.modelName
+    val savedIp get() = repo.tvIp
+    val savedMacs get() = repo.macAddresses
+    val isPaired get() = repo.isPaired
+
+    // ------------------------------------------------------------- YouTube Lounge
+
+    val lounge = Lounge.Session(deviceId = repo.deviceId, deviceName = "Controle LG")
+    val ytPaired = MutableStateFlow(repo.isYtPaired)
+    val ytPairingBusy = MutableStateFlow(false)
+    val ytError = MutableStateFlow<String?>(null)
+    val ytLink = MutableStateFlow("")
+
+    init {
+        if (repo.hasSavedTv) connectToSaved()
+        // ao conectar, carrega apps (pílulas Netflix/YouTube/Prime + grid)
+        viewModelScope.launch {
+            tv.state.collect { s ->
+                if (s is TvConnectionState.Connected && apps.value.isEmpty()) loadApps()
+            }
+        }
+        // sessão do Lounge sobe junto se já pareado
+        startLoungeIfPaired()
+    }
+
+    private fun startLoungeIfPaired() {
+        val sid = repo.ytScreenId ?: return
+        lounge.start(
+            Lounge.Screen(
+                screenId = sid,
+                loungeToken = repo.ytToken ?: "",
+                name = repo.ytName ?: "TV",
+                expiration = repo.ytExpiration,
+            )
+        )
+    }
+
+    fun pairYouTube(code: String) {
+        viewModelScope.launch {
+            ytPairingBusy.value = true
+            ytError.value = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val s = Lounge.pairWithCode(TvNetwork.client, code)
+                    repo.ytScreenId = s.screenId
+                    repo.ytToken = s.loungeToken
+                    repo.ytName = s.name
+                    repo.ytExpiration = s.expiration
+                }
+                ytPaired.value = true
+                startLoungeIfPaired()
+            } catch (e: Exception) {
+                ytError.value = e.message ?: "Falha ao parear"
+            } finally {
+                ytPairingBusy.value = false
+            }
+        }
+    }
+
+    fun unpairYouTube() {
+        lounge.stop()
+        repo.unpairYouTube()
+        ytPaired.value = false
+        ytError.value = null
+    }
+
+    fun toggleYouTubeOverlay() {
+        showYouTube.value = !showYouTube.value
+    }
+
+    fun closeYouTubeOverlay() {
+        showYouTube.value = false
+    }
+
+    /**
+     * Extrai o videoId de um link (watch?v=, youtu.be/, shorts/, live/)
+     * ou aceita um ID cru de 11 caracteres.
+     */
+    private fun extractVideoId(input: String): String? {
+        val s = input.trim()
+        Regex("[?&]v=([A-Za-z0-9_-]{11})").find(s)?.let { return it.groupValues[1] }
+        Regex("youtu\\.be/([A-Za-z0-9_-]{11})").find(s)?.let { return it.groupValues[1] }
+        Regex("/shorts/([A-Za-z0-9_-]{11})").find(s)?.let { return it.groupValues[1] }
+        Regex("/live/([A-Za-z0-9_-]{11})").find(s)?.let { return it.groupValues[1] }
+        if (Regex("^[A-Za-z0-9_-]{11}$").matches(s)) return s
+        return null
+    }
+
+    /** Toca o vídeo na TV: envia setPlaylist imediatamente e retenta (até 5x)
+     *  até a TV confirmar com um evento loungeStatus. */
+    fun playVideoOnTv(videoId: String) {
+        viewModelScope.launch {
+            ytError.value = null
+            // abre o YouTube na TV (se já estiver aberto, só traz à frente)
+            launchTv { tv.launchApp("youtube.leanback.v4") }
+
+            val params = linkedMapOf(
+                "videoId" to videoId,
+                "currentTime" to "0",
+                "currentIndex" to "-1",
+                "audioOnly" to "false",
+                "listId" to "",
+            )
+            val marca = lounge.lastLoungeStatusMs
+            var tentativas = 0
+            while (tentativas < 5) {
+                lounge.command("setPlaylist", params)
+                tentativas++
+                // espera confirmação da TV (loungeStatus chega quando o app
+                // recebe o comando / muda de estado); 1ª espera curta para
+                // YouTube já aberto responder instantâneo
+                val esperaTotal = if (tentativas == 1) 1800L else 3500L
+                var confirmado = false
+                var espera = 0
+                while (espera < esperaTotal) {
+                    delay(250)
+                    espera += 250
+                    if (lounge.lastLoungeStatusMs > marca) {
+                        confirmado = true
+                        break
+                    }
+                }
+                if (confirmado) return@launch
+            }
+            ytError.value = "A TV não confirmou. Abra o YouTube na TV e tente de novo."
+        }
+    }
+
+    fun playYouTubeOnTv(link: String) {
+        val videoId = extractVideoId(link)
+        if (videoId == null) {
+            ytError.value = "Cole um link válido do YouTube (ou o ID do vídeo)"
+            return
+        }
+        playVideoOnTv(videoId)
+    }
+
+    // ------------------------------------------------- busca no YouTube
+
+    data class YtResult(
+        val videoId: String,
+        val title: String,
+        val channel: String,
+        val thumb: String,
+    )
+
+    val ytApiKey = MutableStateFlow(repo.ytApiKey ?: "")
+    val ytSearching = MutableStateFlow(false)
+    val ytResults = MutableStateFlow<List<YtResult>>(emptyList())
+    val ytVoiceText = MutableStateFlow("")
+    val voiceStatus = MutableStateFlow<String?>(null)
+
+    fun setYtApiKey(v: String) {
+        ytApiKey.value = v
+        repo.ytApiKey = v.trim().ifEmpty { null }
+    }
+
+    /**
+     * Busca no YouTube (Data API v3) — usada pela pesquisa por voz e pelo
+     * campo de busca. Resultados ficam na tela principal; um toque toca na TV.
+     */
+    fun searchYouTube(query: String) {
+        val key = ytApiKey.value.trim()
+        if (key.isEmpty()) {
+            ytError.value = "Configure a chave da API para buscar"
+            return
+        }
+        viewModelScope.launch {
+            ytSearching.value = true
+            ytError.value = null
+            try {
+                val url =
+                    "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50" +
+                        "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
+                val req = okhttp3.Request.Builder().url(url).build()
+                withContext(Dispatchers.IO) {
+                    TvNetwork.client.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string() ?: ""
+                        if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
+                        val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
+                        val out = ArrayList<YtResult>()
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            val id = item.optJSONObject("id")?.optString("videoId") ?: continue
+                            val sn = item.optJSONObject("snippet") ?: continue
+                            val title = sn.optString("title").ifEmpty { "sem título" }
+                            val channel = sn.optString("channelTitle").ifEmpty { "" }
+                            val thumb = sn.optJSONObject("thumbnails")
+                                ?.optJSONObject("medium")?.optString("url")
+                                ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+                            out.add(YtResult(id, title, channel, thumb))
+                        }
+                        ytResults.value = out
+                    }
+                }
+            } catch (e: Exception) {
+                ytError.value = "Busca falhou: ${e.message}"
+            } finally {
+                ytSearching.value = false
+            }
+        }
+    }
+
+    // --------------------------------------------- assistente de voz na home
+
+    /**
+     * Interpreta a fala da tela principal:
+     * - "…no youtube" → busca os resultados (aparecem na home)
+     * - "abrir X" / "…no/na X" → abre o app correspondente na TV
+     * - qualquer outra fala → busca no YouTube por padrão
+     */
+    fun handleVoiceCommand(spoken: String) {
+        val s = spoken.trim()
+        if (s.isEmpty()) return
+        ytVoiceText.value = s
+        val low = s.lowercase()
+
+        // 1) busca explícita no YouTube: "notícias do flamengo no youtube"
+        val idxYt = low.lastIndexOf("no youtube")
+        if (idxYt >= 0) {
+            val query = s.substring(0, idxYt).trim().ifEmpty { s }
+            voiceStatus.value = "Buscando no YouTube: \"$query\""
+            searchYouTube(query)
+            return
+        }
+
+        // 2) "abrir X" → tenta abrir o app correspondente na TV
+        if (low.startsWith("abrir ")) {
+            val nome = s.substring(6).trim()
+            val alvo = findAppByName(nome)
+            if (alvo != null) {
+                voiceStatus.value = "Abrindo ${alvo.title} na TV…"
+                launchTv { tv.launchApp(alvo.id) }
+                return
+            }
+            voiceStatus.value = "Não encontrei o app \"$nome\" na TV — buscando no YouTube"
+            searchYouTube(nome)
+            return
+        }
+
+        // 3) "…no/na <app>" → abre o app citado
+        val alvo = findAppByMarker(low)
+        if (alvo != null) {
+            voiceStatus.value = "Abrindo ${alvo.title} na TV…"
+            launchTv { tv.launchApp(alvo.id) }
+            return
+        }
+
+        // 4) padrão: busca no YouTube
+        voiceStatus.value = "Buscando no YouTube: \"$s\""
+        searchYouTube(s)
+    }
+
+    private fun findAppByName(nome: String): TvApp? {
+        val alvo = nome.lowercase().trim()
+        return apps.value.firstOrNull { app ->
+            val chave = app.title.lowercase() + " " + app.id.lowercase()
+            chave.contains(alvo) || alvo.split(" ").any { it.length > 2 && chave.contains(it) }
+        }
+    }
+
+    private fun findAppByMarker(low: String): TvApp? {
+        listOf(" no ", " na ", " em ", " pelo ", " pela ").forEach { marker ->
+            val idx = low.lastIndexOf(marker)
+            if (idx >= 0) {
+                val nome = low.substring(idx + marker.length).trim()
+                findAppByName(nome)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    // ------------------------------------------------- atualizações
+
+    val updateRepo = MutableStateFlow(repo.updateRepo ?: "")
+    val updatesState = Updates.state
+
+    fun setUpdateRepo(v: String) {
+        updateRepo.value = v
+        repo.updateRepo = v
+    }
+
+    fun checkUpdates() {
+        viewModelScope.launch {
+            try {
+                Updates.check(getApplication(), TvNetwork.client, updateRepo.value.ifBlank { null })
+            } catch (_: Exception) {
+                // erro já exposto em updatesState
+            }
+        }
+    }
+
+    fun installUpdate() = Updates.install(getApplication(), TvNetwork.client)
+
+    fun installedVersion(): String = Updates.installedName(getApplication())
+
+    init {
+        if (repo.hasSavedTv) connectToSaved()
+        // ao conectar, carrega apps (pílulas Netflix/YouTube/Prime + grid)
+        viewModelScope.launch {
+            tv.state.collect { s ->
+                if (s is TvConnectionState.Connected && apps.value.isEmpty()) loadApps()
+            }
+        }
+        // sessão do Lounge sobe junto se já pareado
+        startLoungeIfPaired()
+    }
+
+    // ------------------------------------------------------------- conexão
+
+    /**
+     * Chamado quando o usuário volta para o app: se a conexão morreu em
+     * segundo plano, sonda a TV rapidinho (2s) antes de conectar — sem
+     * spinner contra uma TV desligada.
+     */
+    fun onAppResume() {
+        if (!repo.hasSavedTv) return
+        if (waking.value) return
+        val state = tv.state.value
+        if (state is TvConnectionState.Connected ||
+            state is TvConnectionState.Connecting ||
+            state is TvConnectionState.WaitingPin ||
+            state is TvConnectionState.WaitingPairing
+        ) return
+        val ip = repo.tvIp ?: return
+        viewModelScope.launch {
+            if (tv.probeAlive(ip)) {
+                tv.connect(ip)
+            }
+            // TV morta: permanece em "TV desligada", sem ruído
+        }
+    }
+
+    fun connectToSaved() {
+        val ip = repo.tvIp ?: return
+        viewModelScope.launch { tv.connect(ip) }
+    }
+
+    fun connectTo(ip: String) {
+        viewModelScope.launch {
+            repo.tvIp = ip.trim()
+            tv.connect(repo.tvIp!!)
+        }
+    }
+
+    fun discover() {
+        if (discovering.value) return
+        viewModelScope.launch {
+            discovering.value = true
+            discovered.value = emptyList()
+            discovered.value = try {
+                Ssdp.discover(getApplication())
+            } catch (_: Exception) {
+                emptyList()
+            }
+            discovering.value = false
+        }
+    }
+
+    /** Envia o código numérico exibido na TV (pareamento PIN) */
+    fun submitPin(pin: String) {
+        viewModelScope.launch { tv.submitPin(pin) }
+    }
+
+    /** Desliga a TV (o socket cai e o app entra no modo "TV desligada") */
+    fun powerOff() = launchTv { tv.powerOff() }
+
+    private var wakingCancelled = false
+
+    fun cancelWaking() {
+        wakingCancelled = true
+    }
+
+    /**
+     * Liga a TV: magic packets nos MACs aprendidos + tentativas de conexão.
+     * Se a TV está em Quick Start+ (rede viva, tela apagada), ao conectar
+     * enviamos `system/turnOn` para acender o painel.
+     */
+    fun powerOn() {
+        viewModelScope.launch {
+            waking.value = true
+            wakingCancelled = false
+            try {
+                val macs = repo.macAddresses
+                val ip = repo.tvIp ?: return@launch
+
+                var attempts = 0
+                while (!wakingCancelled && attempts < 4) {
+                    if (macs.isNotEmpty()) Wol.wake(macs, ip)
+                    delay(1200)
+                    tv.connect(ip)
+                    if (tv.state.value is TvConnectionState.Connected) {
+                        // conectou em espera (Quick Start+): acende a tela
+                        tv.turnOn()
+                        return@launch
+                    }
+                    delay(2500)
+                    attempts++
+                }
+            } finally {
+                waking.value = false
+                // não conectou: volta para o estado "TV desligada" (sem Failed preso)
+                if (tv.state.value !is TvConnectionState.Connected) {
+                    tv.disconnect()
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- overlays
+
+    fun openKeyboardSheet() {
+        keyboardSheet.value = true
+        // alguns firmwares exigem o registro do teclado remoto antes do texto
+        launchTv { tv.subscribeImeKeyboard() }
+    }
+
+    fun closeKeyboardSheet() {
+        keyboardSheet.value = false
+    }
+
+    fun openNumberSheet() {
+        numberSheet.value = true
+    }
+
+    fun closeNumberSheet() {
+        numberSheet.value = false
+    }
+
+    fun toggleAppsOverlay() {
+        showApps.value = !showApps.value
+        if (showApps.value) loadApps()
+    }
+
+    fun closeAppsOverlay() {
+        showApps.value = false
+    }
+
+    fun toggleSettingsOverlay() {
+        showSettings.value = !showSettings.value
+    }
+
+    fun closeSettingsOverlay() {
+        showSettings.value = false
+    }
+
+    // ------------------------------------------------------------- comandos
+
+    fun sendButton(name: String) = launchTv { tv.button(name) }
+    fun volumeUp() = launchTv { tv.volumeUp() }
+    fun volumeDown() = launchTv { tv.volumeDown() }
+    fun setVolume(v: Int) = launchTv { tv.setVolume(v) }
+    fun toggleMute() = launchTv { tv.setMute(!tv.volume.value.muted) }
+    fun channelUp() = launchTv { tv.channelUp() }
+    fun channelDown() = launchTv { tv.channelDown() }
+    fun mediaPlay() = launchTv { tv.mediaPlay() }
+    fun mediaPause() = launchTv { tv.mediaPause() }
+    fun mediaRewind() = launchTv { tv.mediaRewind() }
+    fun mediaForward() = launchTv { tv.mediaForward() }
+    fun pointerMove(dx: Int, dy: Int) = launchTv { tv.pointer.move(dx, dy) }
+    fun pointerScroll(dx: Int, dy: Int) = launchTv { tv.pointer.scroll(dx, dy) }
+    fun pointerClick() = launchTv { tv.pointer.click() }
+
+    fun launchApp(appId: String) = launchTv { tv.launchApp(appId) }
+    fun openChannel(channelId: String) = launchTv { tv.openChannel(channelId) }
+
+    /** Digitação ao vivo: insere o trecho novo no campo em foco na TV */
+    fun insertTvText(delta: String) = launchTv {
+        if (delta.isNotEmpty()) tv.insertText(delta)
+    }
+
+    /** Apaga N caracteres do campo na TV */
+    fun deleteTvChars(count: Int) = launchTv {
+        if (count > 0) tv.deleteCharacters(count)
+    }
+
+    /** Envia Enter (submete a busca) na TV */
+    fun submitTvEnter() = launchTv { tv.sendEnterKey() }
+
+    fun backspaceTv() = launchTv { tv.deleteCharacters(1) }
+
+    // ------------------------------------------------------------- dados
+
+    fun loadApps() = viewModelScope.launch {
+        apps.value = tv.listApps()
+    }
+
+    fun loadChannels() = viewModelScope.launch {
+        channels.value = tv.listChannels()
+    }
+
+    // ------------------------------------------------------------- ajustes
+
+    fun forgetTv() {
+        tv.disconnect()
+        repo.forgetTv()
+        apps.value = emptyList()
+        channels.value = emptyList()
+        discovered.value = emptyList()
+        showApps.value = false
+        showSettings.value = false
+        discover()
+    }
+
+    private fun launchTv(block: suspend () -> Unit) {
+        if (tv.state.value !is TvConnectionState.Connected) return
+        viewModelScope.launch { block() }
+    }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Corpo do controle -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,34c-11,0 -20,9 -20,20c0,11 9,20 20,20c11,0 20,-9 20,-20C74,43 65,34 54,34zM54,68c-7.7,0 -14,-6.3 -14,-14c0,-7.7 6.3,-14 14,-14c7.7,0 14,6.3 14,14C68,61.7 61.7,68 54,68z" />
+    <!-- Botão central -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,50c-2.2,0 -4,1.8 -4,4c0,2.2 1.8,4 4,4c2.2,0 4,-1.8 4,-4C58,51.8 56.2,50 54,50z" />
+    <!-- Volume + -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40,40h-4v-4h-4v4h-4v4h4v4h4v-4h4z" />
+    <!-- Canal + -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M80,64h-4v-4h-4v4h-4v4h4v4h4v-4h4z" />
+</vector>
