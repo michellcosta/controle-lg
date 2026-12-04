@@ -34,10 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +54,6 @@ import com.michelloliveira.controlelg.ui.theme.buttonGradient
 @Composable
 fun AppsScreen(vm: AppViewModel) {
     val apps by vm.apps.collectAsState()
-    val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(Unit) {
         if (apps.isEmpty()) vm.loadApps()
@@ -91,7 +88,6 @@ fun AppsScreen(vm: AppViewModel) {
                             interactionSource = interaction,
                             indication = null,
                         ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             vm.launchApp(app.id)
                         },
                 ) {

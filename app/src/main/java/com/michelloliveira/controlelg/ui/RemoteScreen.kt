@@ -101,6 +101,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +117,8 @@ import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
 import com.michelloliveira.controlelg.ui.components.StaggerIn
+import com.michelloliveira.controlelg.ui.components.hapticTap
+import com.michelloliveira.controlelg.ui.components.pressHaptic
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.EaseInOut
 import com.michelloliveira.controlelg.ui.theme.EaseOut
@@ -136,7 +139,7 @@ import kotlin.math.sign
 @Composable
 fun RemoteScreen(vm: AppViewModel) {
     val haptic = LocalHapticFeedback.current
-    val buzz: () -> Unit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val view = LocalView.current
     val conn by vm.tv.state.collectAsState()
     val waking by vm.waking.collectAsState()
     val apps by vm.apps.collectAsState()
@@ -283,7 +286,6 @@ fun RemoteScreen(vm: AppViewModel) {
                 )
             }
             CircleButton(midCircle, onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(
                         RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -499,7 +501,7 @@ fun RemoteScreen(vm: AppViewModel) {
                         PillButton(
                             modifier = Modifier.fillMaxWidth(),
                             heightDp = 52.dp,
-                            onClick = { buzz(); vm.launchApp(app.id) },
+                            onClick = { vm.launchApp(app.id) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 vm.markPillsHintLearned()
@@ -535,10 +537,10 @@ fun RemoteScreen(vm: AppViewModel) {
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
         ) {
-            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("RED") }
-            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("GREEN") }
-            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("YELLOW") }
-            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp)) { buzz(); vm.sendButton("BLUE") }
+            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp)) { vm.sendButton("RED") }
+            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp)) { vm.sendButton("GREEN") }
+            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp)) { vm.sendButton("YELLOW") }
+            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp)) { vm.sendButton("BLUE") }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -595,7 +597,7 @@ fun RemoteScreen(vm: AppViewModel) {
                     Modifier
                         .fillMaxWidth()
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            view.hapticTap()
                             vm.playVideoOnTv(r.videoId)
                         }
                         .padding(vertical = 6.dp),
@@ -744,6 +746,7 @@ private fun BigDpad(
         )
         // OK central
         val okInteraction = remember { MutableInteractionSource() }
+        pressHaptic(okInteraction)
         val okPressed by okInteraction.collectIsPressedAsState()
         val okScale by animateFloatAsState(
             targetValue = if (okPressed) 0.93f else 1f,
@@ -784,6 +787,7 @@ private fun DPadArrow(
     onButton: (String) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    pressHaptic(interaction)
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.85f else 1f,

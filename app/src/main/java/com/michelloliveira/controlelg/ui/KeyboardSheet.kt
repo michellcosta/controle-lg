@@ -35,12 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.tv.TvConnectionState
+import com.michelloliveira.controlelg.ui.components.hapticTap
 
 /** Conteúdo do bottom sheet "Digitar na TV" */
 @Composable
@@ -87,8 +87,8 @@ fun KeyboardSheet(
     onEnter: () -> Unit,
     header: @Composable () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val buzz: () -> Unit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    val view = LocalView.current
+    val buzz: () -> Unit = { view.hapticTap() }
     var text by remember { mutableStateOf("") }
 
     Column(

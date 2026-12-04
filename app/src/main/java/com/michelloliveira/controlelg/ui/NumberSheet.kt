@@ -20,8 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.ui.components.pressScale
@@ -35,9 +33,6 @@ import com.michelloliveira.controlelg.ui.theme.buttonGradient
  */
 @Composable
 fun NumberSheetContent(vm: AppViewModel) {
-    val haptic = LocalHapticFeedback.current
-    val buzz: () -> Unit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-
     Column(
         Modifier
             .fillMaxWidth()
@@ -51,10 +46,10 @@ fun NumberSheetContent(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            NumberKey("1", Modifier.weight(1f)) { buzz(); vm.sendButton("1") }
-            NumberKey("2", Modifier.weight(1f)) { buzz(); vm.sendButton("2") }
-            NumberKey("3", Modifier.weight(1f)) { buzz(); vm.sendButton("3") }
-            ColorKey(Color(0xFFE5484D), Modifier.weight(1f)) { buzz(); vm.sendButton("RED") }
+            NumberKey("1", Modifier.weight(1f)) { vm.sendButton("1") }
+            NumberKey("2", Modifier.weight(1f)) { vm.sendButton("2") }
+            NumberKey("3", Modifier.weight(1f)) { vm.sendButton("3") }
+            ColorKey(Color(0xFFE5484D), Modifier.weight(1f)) { vm.sendButton("RED") }
         }
         // fileira 2: 4 5 6 + verde
         Row(
@@ -62,10 +57,10 @@ fun NumberSheetContent(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            NumberKey("4", Modifier.weight(1f)) { buzz(); vm.sendButton("4") }
-            NumberKey("5", Modifier.weight(1f)) { buzz(); vm.sendButton("5") }
-            NumberKey("6", Modifier.weight(1f)) { buzz(); vm.sendButton("6") }
-            ColorKey(Color(0xFF3DBE5B), Modifier.weight(1f)) { buzz(); vm.sendButton("GREEN") }
+            NumberKey("4", Modifier.weight(1f)) { vm.sendButton("4") }
+            NumberKey("5", Modifier.weight(1f)) { vm.sendButton("5") }
+            NumberKey("6", Modifier.weight(1f)) { vm.sendButton("6") }
+            ColorKey(Color(0xFF3DBE5B), Modifier.weight(1f)) { vm.sendButton("GREEN") }
         }
         // fileira 3: 7 8 9 + amarelo
         Row(
@@ -73,10 +68,10 @@ fun NumberSheetContent(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            NumberKey("7", Modifier.weight(1f)) { buzz(); vm.sendButton("7") }
-            NumberKey("8", Modifier.weight(1f)) { buzz(); vm.sendButton("8") }
-            NumberKey("9", Modifier.weight(1f)) { buzz(); vm.sendButton("9") }
-            ColorKey(Color(0xFFF5C518), Modifier.weight(1f)) { buzz(); vm.sendButton("YELLOW") }
+            NumberKey("7", Modifier.weight(1f)) { vm.sendButton("7") }
+            NumberKey("8", Modifier.weight(1f)) { vm.sendButton("8") }
+            NumberKey("9", Modifier.weight(1f)) { vm.sendButton("9") }
+            ColorKey(Color(0xFFF5C518), Modifier.weight(1f)) { vm.sendButton("YELLOW") }
         }
         // fileira 4: 0 centralizado + azul
         Row(
@@ -85,9 +80,9 @@ fun NumberSheetContent(vm: AppViewModel) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Spacer(Modifier.weight(1f))
-            NumberKey("0", Modifier.weight(1f)) { buzz(); vm.sendButton("0") }
+            NumberKey("0", Modifier.weight(1f)) { vm.sendButton("0") }
             Spacer(Modifier.weight(1f))
-            ColorKey(Color(0xFF4E7CF6), Modifier.weight(1f)) { buzz(); vm.sendButton("BLUE") }
+            ColorKey(Color(0xFF4E7CF6), Modifier.weight(1f)) { vm.sendButton("BLUE") }
         }
     }
 }

@@ -25,7 +25,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
 import com.michelloliveira.controlelg.AppViewModel
+import com.michelloliveira.controlelg.ui.components.hapticTap
 
 /**
  * Sheet de ações do Saimo TV: canal ao vivo por nome, ficha de filme/série
@@ -35,8 +37,8 @@ import com.michelloliveira.controlelg.AppViewModel
 @Composable
 fun SaimoSheetContent(vm: AppViewModel) {
     val error by vm.saimoError.collectAsState()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val buzz: () -> Unit = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove) }
+    val view = LocalView.current
+    val buzz: () -> Unit = { view.hapticTap() }
 
     var canal by remember { mutableStateOf("") }
     var titulo by remember { mutableStateOf("") }

@@ -1,6 +1,7 @@
 package com.michelloliveira.controlelg.ui.components
 
-import android.content.Context
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,16 +40,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.os.Build
-import android.os.VibrationEffect
 import com.michelloliveira.controlelg.ui.theme.EaseOut
 import com.michelloliveira.controlelg.ui.theme.Stroke
 import com.michelloliveira.controlelg.ui.theme.buttonGradient
@@ -57,9 +53,28 @@ import kotlinx.coroutines.delay
 // ------------------------------------------------------- resposta ao toque
 
 /**
+ * Vibração no toque: `View.performHapticFeedback(VIRTUAL_KEY)` — o mesmo
+ * efeito dos botões nativos do Android (padrão recomendado na doc oficial
+ * de haptics). Respeita a configuração "feedback de toque" do usuário e
+ * dispensa a permissão VIBRATE.
+ */
+fun View.hapticTap() {
+    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+}
+
+/** Vibra no toque — para componentes com animação de press própria (OK, setas). */
+@Composable
+fun pressHaptic(interactionSource: MutableInteractionSource) {
+    val view = LocalView.current
+    val pressed by interactionSource.collectIsPressedAsState()
+    LaunchedEffect(pressed) {
+        if (pressed) view.hapticTap()
+    }
+}
+
+/**
  * Feedback de pressão com spring: o elemento encolhe quando pressionado
- * e volta com leve momentum — e dispara vibração direta pelo serviço
- * (funciona mesmo com o "feedback de toque" desativado no sistema).
+ * e volta com leve momentum — e dispara a vibração nativa de botão.
  */
 @Composable
 fun Modifier.pressScale(
@@ -67,39 +82,13 @@ fun Modifier.pressScale(
     pressedScale: Float = 0.96f,
     hapticOnPress: Boolean = true,
 ): Modifier {
-    val context = LocalContext.current
+    if (hapticOnPress) pressHaptic(interactionSource)
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
         label = "pressScale",
     )
-    LaunchedEffect(pressed) {
-        if (pressed && hapticOnPress) {
-            // EFFECT_CLICK: o "toc" de qualidade dos botões nativos
-            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
-                val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE)
-                    as? android.os.VibratorManager
-                manager?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
-            }
-            vibrator?.vibrate(
-                if (Build.VERSION.SDK_INT >= 29) {
-                    android.os.VibrationEffect.createPredefined(
-                        android.os.VibrationEffect.EFFECT_CLICK,
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    android.os.VibrationEffect.createOneShot(
-                        30,
-                        android.os.VibrationEffect.DEFAULT_AMPLITUDE,
-                    )
-                },
-            )
-        }
-    }
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale
@@ -139,7 +128,6 @@ fun CircleButton(
     pressedScale: Float = 0.94f,
     content: @Composable () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val shape = CircleShape
     Box(
@@ -172,7 +160,6 @@ fun PillButton(
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(20.dp)
     val clickModifier = if (onLongClick != null) {

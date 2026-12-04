@@ -46,8 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.tv.TvConnectionState
+import com.michelloliveira.controlelg.ui.components.hapticTap
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.Stroke
 import com.michelloliveira.controlelg.ui.theme.buttonGradient
@@ -230,7 +230,7 @@ private fun RegularConnectScreen(vm: AppViewModel) {
     val discovering by vm.discovering.collectAsState()
     val found by vm.discovered.collectAsState()
     val waking by vm.waking.collectAsState()
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
 
     var manualIp by remember { mutableStateOf("") }
 
@@ -355,7 +355,7 @@ private fun RegularConnectScreen(vm: AppViewModel) {
                     )
                     Button(
                         onClick = {
-                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            view.hapticTap()
                             vm.powerOn()
                         },
                         enabled = !waking,
@@ -413,9 +413,8 @@ private fun DiscoverySection(
     manualIp: String,
     onManualIpChange: (String) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
-
     if (discovering) {
+
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(12.dp))
@@ -455,7 +454,6 @@ private fun DiscoverySection(
                         interactionSource = interaction,
                         indication = null,
                     ) {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                         vm.connectTo(tvFound.ip)
                     }
                     .padding(16.dp),

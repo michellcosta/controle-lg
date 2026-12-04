@@ -42,15 +42,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.michelloliveira.controlelg.AppViewModel
+import com.michelloliveira.controlelg.ui.components.hapticTap
 
 /**
  * Overlay: YouTube na TV — pareamento por código (Lounge), pesquisa por voz
@@ -147,6 +148,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
     val results by vm.ytResults.collectAsState()
     val error by vm.ytError.collectAsState()
     val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
 
     var query by remember { mutableStateOf("") }
     var keyDraft by remember { mutableStateOf(null as String?) }
@@ -180,7 +182,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
     // ------------------------------------------------- busca por voz
     Button(
         onClick = {
-            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            view.hapticTap()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -262,7 +264,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
                 Modifier
                     .fillMaxWidth()
                     .clickable {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        view.hapticTap()
                         vm.playVideoOnTv(r.videoId)
                     }
                     .padding(vertical = 8.dp),

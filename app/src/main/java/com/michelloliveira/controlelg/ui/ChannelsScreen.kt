@@ -28,19 +28,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.michelloliveira.controlelg.AppViewModel
+import com.michelloliveira.controlelg.ui.components.hapticTap
 
 /** Lista de canais da TV com busca; toque sintoniza. */
 @Composable
 fun ChannelsScreen(vm: AppViewModel) {
     val channels by vm.channels.collectAsState()
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     var query by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
@@ -89,7 +89,7 @@ fun ChannelsScreen(vm: AppViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            view.hapticTap()
                             vm.openChannel(ch.channelId)
                         }
                         .padding(vertical = 10.dp, horizontal = 4.dp),
