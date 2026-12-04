@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,9 +52,9 @@ import kotlinx.coroutines.delay
 // ------------------------------------------------------- resposta ao toque
 
 /**
- * Feedback de pressão com spring: o elemento encolhe quando pressionado
- * e volta com leve momentum — e dispara vibração no toque (o dedo pousa,
- * a interface responde na hora, sem esperar o clique).
+ * Feedback de pressão com spring: o elemento encolhe visivelmente quando
+ * pressionado e volta com leve momentum — e dispara a vibração padrão de
+ * botão do Android (VIRTUAL_KEY) no instante em que o dedo pousa.
  */
 @Composable
 fun Modifier.pressScale(
@@ -60,7 +62,7 @@ fun Modifier.pressScale(
     pressedScale: Float = 0.96f,
     hapticOnPress: Boolean = true,
 ): Modifier {
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
@@ -69,7 +71,7 @@ fun Modifier.pressScale(
     )
     LaunchedEffect(pressed) {
         if (pressed && hapticOnPress) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         }
     }
     return this.graphicsLayer {

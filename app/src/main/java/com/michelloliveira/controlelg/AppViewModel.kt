@@ -447,9 +447,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        // 4) padrão: busca no YouTube
-        voiceStatus.value = "Buscando no YouTube: \"$s\""
-        searchYouTube(s)
+        // 4) padrão: busca no Saimo — o microfone da home é o controle do Saimo
+        voiceStatus.value = "Buscando \"$s\" no Saimo…"
+        saimoBuscar(s)
     }
 
     private fun findAppByName(nome: String): TvApp? {
