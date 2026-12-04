@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
@@ -272,6 +273,14 @@ fun RemoteScreen(vm: AppViewModel) {
                     modifier = Modifier.size(midCircle * 0.42f),
                 )
             }
+            CircleButton(midCircle, onClick = { vm.sendButton("QMENU") }) {
+                Icon(
+                    Icons.Filled.Settings,
+                    contentDescription = "Menu rápido da TV",
+                    tint = Color(0xFFE6EAF0),
+                    modifier = Modifier.size(midCircle * 0.42f),
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -433,16 +442,6 @@ fun RemoteScreen(vm: AppViewModel) {
             ColorPill(Color(0xFF3DBE5B), Modifier.weight(1f)) { buzz(); vm.sendButton("GREEN") }
             ColorPill(Color(0xFFF5C518), Modifier.weight(1f)) { buzz(); vm.sendButton("YELLOW") }
             ColorPill(Color(0xFF4E7CF6), Modifier.weight(1f)) { buzz(); vm.sendButton("BLUE") }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        // ------------------------- utilidades: QMENU / config TV / info / input
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            UtilityPill("QMENU", Modifier.weight(1f)) { buzz(); vm.sendButton("QMENU") }
-            UtilityPill("Config", Modifier.weight(1f)) { buzz(); vm.sendButton("SETTINGS") }
-            UtilityPill("Info", Modifier.weight(1f)) { buzz(); vm.sendButton("INFO") }
-            UtilityPill("Input", Modifier.weight(1f)) { buzz(); vm.sendButton("INPUT") }
         }
 
         Spacer(Modifier.height(14.dp))

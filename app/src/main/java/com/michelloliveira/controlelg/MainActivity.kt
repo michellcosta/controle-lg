@@ -1,10 +1,12 @@
 package com.michelloliveira.controlelg
 
+import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.core.view.WindowCompat
 import coil.Coil
 import coil.ImageLoader
 import com.michelloliveira.controlelg.tv.TvNetwork
@@ -17,6 +19,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // barra de navegação/status na identidade do app: transparentes e
+        // sem o contraste claro que o Android 15 força na navegação de 3 botões
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.navigationBarColor = Color.TRANSPARENT
+        window.statusBarColor = Color.TRANSPARENT
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         // ícones dos apps vêm de https://IP:3001 com certificado self-signed
         // da TV: o Coil precisa usar o mesmo cliente que confia nele
