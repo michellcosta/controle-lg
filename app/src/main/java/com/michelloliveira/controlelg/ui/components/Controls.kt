@@ -50,21 +50,28 @@ import kotlinx.coroutines.delay
 // ------------------------------------------------------- resposta ao toque
 
 /**
- * Feedback de pressão com spring: o elemento encolhe ~4% quando pressionado
- * e volta com leve momentum. É o equivalente do `scale(0.97)` no `:active`
- * — a interface "escuta" o toque.
+ * Feedback de pressão com spring: o elemento encolhe quando pressionado
+ * e volta com leve momentum — e dispara vibração no toque (o dedo pousa,
+ * a interface responde na hora, sem esperar o clique).
  */
 @Composable
 fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,
     pressedScale: Float = 0.96f,
+    hapticOnPress: Boolean = true,
 ): Modifier {
+    val haptic = LocalHapticFeedback.current
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
         label = "pressScale",
     )
+    LaunchedEffect(pressed) {
+        if (pressed && hapticOnPress) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale

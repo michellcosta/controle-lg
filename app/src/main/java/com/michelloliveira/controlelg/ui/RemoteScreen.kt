@@ -173,7 +173,7 @@ fun RemoteScreen(vm: AppViewModel) {
         val gap = (maxWidth * 0.05f).coerceIn(10.dp, 24.dp)
         // 5 círculos (⌨ ▦ 🎙 ▶ ⚙) + 4 espaçamentos + padding horizontal:
         // o tamanho deriva do espaço real, para nunca espremer nem estourar
-        val midCircle = ((maxWidth - 32.dp - 4 * gap) / 5f).coerceIn(38.dp, 56.dp)
+        val midCircle = ((maxWidth.value - 32f - 4 * gap.value) / 5f).dp.coerceIn(38.dp, 56.dp)
         val sideCircle = (maxWidth * 0.125f).coerceIn(44.dp, 54.dp)
         val mediaCircle = (maxWidth * 0.105f).coerceIn(40.dp, 48.dp)
 
