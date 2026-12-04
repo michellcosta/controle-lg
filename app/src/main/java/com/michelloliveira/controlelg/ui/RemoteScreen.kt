@@ -147,6 +147,16 @@ fun RemoteScreen(vm: AppViewModel) {
     val featuredIds by vm.featuredIds.collectAsState()
     val pillsHintDone by vm.pillsHintDone.collectAsState()
 
+    // voz da home: roteia para YouTube / Saimo / abrir apps
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val spoken = res.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+        if (!spoken.isNullOrBlank()) vm.handleVoiceCommand(spoken)
+    }
+
     var volumeSheet by remember { mutableStateOf(false) }
 
     // dimensionamento responsivo: D-pad e círculos crescem/encolhem com a tela
@@ -160,10 +170,12 @@ fun RemoteScreen(vm: AppViewModel) {
             maxHeight * 0.30f,
         ).coerceIn(160.dp, 252.dp)
         val maxH = maxHeight
-        val midCircle = (maxWidth * 0.155f).coerceIn(48.dp, 64.dp)
+        val gap = (maxWidth * 0.05f).coerceIn(10.dp, 24.dp)
+        // 5 círculos (⌨ ▦ 🎙 ▶ ⚙) + 4 espaçamentos + padding horizontal:
+        // o tamanho deriva do espaço real, para nunca espremer nem estourar
+        val midCircle = ((maxWidth - 32.dp - 4 * gap) / 5f).coerceIn(38.dp, 56.dp)
         val sideCircle = (maxWidth * 0.125f).coerceIn(44.dp, 54.dp)
         val mediaCircle = (maxWidth * 0.105f).coerceIn(40.dp, 48.dp)
-        val gap = (maxWidth * 0.05f).coerceIn(14.dp, 24.dp)
 
         Column(
             Modifier
@@ -264,6 +276,28 @@ fun RemoteScreen(vm: AppViewModel) {
                 Icon(
                     Icons.Filled.Apps,
                     contentDescription = "Apps da TV",
+                    tint = Color(0xFFE6EAF0),
+                    modifier = Modifier.size(midCircle * 0.42f),
+                )
+            }
+            CircleButton(midCircle, onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                    putExtra(
+                        RecognizerIntent.EXTRA_PROMPT,
+                        "Ex.: “patrulha canina no saimo” ou “notícias do flamengo no youtube”",
+                    )
+                }
+                speechLauncher.launch(intent)
+            }) {
+                Icon(
+                    Icons.Filled.Mic,
+                    contentDescription = "Buscar falando",
                     tint = Color(0xFFE6EAF0),
                     modifier = Modifier.size(midCircle * 0.42f),
                 )

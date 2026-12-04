@@ -396,6 +396,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
+        // 1.5) Saimo: "patrulha canina no saimo" → busca; "canal band no saimo"
+        //      → canal ao vivo; "abrir saimo" → só abre o app
+        if (low.contains("saimo")) {
+            val rest0 = low
+                .replace("no saimo", "")
+                .replace("na saimo", "")
+                .trim()
+            val rest = rest0
+                .removePrefix("abrir ")
+                .removePrefix("buscar ")
+                .removePrefix("canal ")
+                .trim()
+            when {
+                rest0.startsWith("canal ") -> {
+                    voiceStatus.value = "Canal \"$rest\" no Saimo"
+                    saimoAbrirCanal(rest)
+                }
+                rest.isEmpty() || rest == "saimo" -> {
+                    voiceStatus.value = "Abrindo Saimo TV na TV"
+                    abrirSaimo()
+                }
+                else -> {
+                    voiceStatus.value = "Buscando \"$rest\" no Saimo"
+                    saimoBuscar(rest)
+                }
+            }
+            return
+        }
+
         // 2) "abrir X" → tenta abrir o app correspondente na TV
         if (low.startsWith("abrir ")) {
             val nome = s.substring(6).trim()
