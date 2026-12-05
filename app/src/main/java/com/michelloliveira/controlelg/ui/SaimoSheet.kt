@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -48,11 +52,48 @@ fun SaimoSheetContent(vm: AppViewModel) {
     Column(
         Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp)
             .padding(bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Text("Saimo TV", style = MaterialTheme.typography.titleMedium)
+
+        // ------------------------------------------ controle do que está tocando
+        Text("Reprodução", style = MaterialTheme.typography.labelLarge)
+        Linha {
+            Botao("⏪ 10s", buzz) { vm.saimoPular(-10) }
+            Botao("⏯", buzz) { vm.saimoPlayPausa() }
+            Botao("10s ⏩", buzz) { vm.saimoPular(10) }
+        }
+        Linha {
+            Botao("⏮ Ep.", buzz) { vm.saimoEpisodioAnterior() }
+            Botao("Ep. ⏭", buzz) { vm.saimoProximoEpisodio() }
+            Botao("Fonte", buzz) { vm.saimoProximaFonte() }
+        }
+        Linha {
+            Botao("CH −", buzz) { vm.saimoCanalAnterior() }
+            Botao("CH +", buzz) { vm.saimoCanalProximo() }
+            Botao("★", buzz) { vm.saimoFavoritar() }
+        }
+        Linha {
+            Botao("30%", buzz) { vm.saimoIrPara(30) }
+            Botao("50%", buzz) { vm.saimoIrPara(50) }
+            Botao("80%", buzz) { vm.saimoIrPara(80) }
+        }
+
+        // ------------------------------------------ ir para uma seção
+        Text("Abrir", style = MaterialTheme.typography.labelLarge)
+        Linha {
+            Botao("Início", buzz) { vm.saimoAbrirSecao("home", "Início") }
+            Botao("Ao vivo", buzz) { vm.saimoAbrirSecao("aovivo", "Ao vivo") }
+            Botao("Jogos", buzz) { vm.saimoAbrirSecao("jogos", "Jogos") }
+        }
+        Linha {
+            Botao("On Demand", buzz) { vm.saimoAbrirSecao("ondemand", "On Demand") }
+            Botao("Favoritos", buzz) { vm.saimoAbrirSecao("favoritos", "Favoritos") }
+            Botao("Continuar", buzz) { vm.saimoContinuar() }
+        }
 
         // ------------------------------------------ canal ao vivo por nome
         OutlinedTextField(
@@ -141,9 +182,28 @@ fun SaimoSheetContent(vm: AppViewModel) {
 
         Text(
             "Dica: com o Saimo fechado, funciona na versão atual da TV. " +
-                "Com o Saimo aberto, requer o Saimo 2.1.4+.",
+                "Com o Saimo aberto, requer o Saimo 2.1.4+ (botões de reprodução e seções: 2.1.5+).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun Linha(content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun RowScope.Botao(texto: String, buzz: () -> Unit, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = { buzz(); onClick() },
+        modifier = Modifier.weight(1f),
+    ) {
+        Text(texto, maxLines = 1)
     }
 }

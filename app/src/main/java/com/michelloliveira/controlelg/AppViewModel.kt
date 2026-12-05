@@ -135,6 +135,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Executa uma ordem no Saimo; avisa na home E no sheet se o app não estiver instalado */
     private fun saimoExec(params: JSONObject, okMsg: String? = null) = launchTv {
+        // "id" único: o Saimo ignora a mesma ordem chegando duas vezes
+        // (webOSRelaunch + relaunch) — essencial para pausar/próximo canal.
+        params.put("id", System.currentTimeMillis())
         val r = tv.launchSaimo(params)
         val falhou = r == null ||
             r.has("errorText") ||
@@ -161,6 +164,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .put("tipo", tipo), // "movie" ou "series"
         "\"$titulo\" no Saimo",
     )
+
+    // ---- Ordens de controle (Saimo 2.1.5+): player e navegação -----------
+
+    private fun saimoOrdem(acao: String, msg: String, extra: JSONObject.() -> Unit = {}) =
+        saimoExec(JSONObject().put("acao", acao).apply(extra), msg)
+
+    fun saimoPlayPausa() = saimoOrdem("playPausa", "Play/Pause no Saimo")
+    fun saimoPausar() = saimoOrdem("pausar", "Pausado")
+    fun saimoTocar() = saimoOrdem("tocar", "Reproduzindo")
+    fun saimoPular(segundos: Int) =
+        saimoOrdem("pular", (if (segundos > 0) "+" else "") + "${segundos}s") { put("segundos", segundos) }
+    fun saimoIrPara(pct: Int) = saimoOrdem("irPara", "Pulo para $pct%") { put("pct", pct) }
+    fun saimoProximoEpisodio() = saimoOrdem("proximoEpisodio", "Próximo episódio")
+    fun saimoEpisodioAnterior() = saimoOrdem("episodioAnterior", "Episódio anterior")
+    fun saimoCanalProximo() = saimoOrdem("canalProximo", "Próximo canal")
+    fun saimoCanalAnterior() = saimoOrdem("canalAnterior", "Canal anterior")
+    fun saimoProximaFonte() = saimoOrdem("proximaFonte", "Trocando de fonte")
+    fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
+    fun saimoContinuar() = saimoOrdem("continuar", "Continuar assistindo")
+
+    /** secao: home, buscar, aovivo, jogos, tabela, ondemand, favoritos, radios, guia, filmes, series */
+    fun saimoAbrirSecao(secao: String, rotulo: String) =
+        saimoOrdem("abrirSecao", "$rotulo no Saimo") { put("secao", secao) }
 
     fun saimoBuscar(texto: String) = saimoExec(
         JSONObject().put("acao", "buscar").put("texto", texto),
