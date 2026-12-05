@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
+import com.michelloliveira.controlelg.BuildConfig
 import com.michelloliveira.controlelg.data.TvRepository
 
 /** Estado da conexão com a TV */
@@ -295,7 +296,8 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (session != sessionId) return
-                Log.d(TAG, "recv ${text.take(200)}")
+                // só em debug: a mensagem "registered" carrega a client-key
+                if (BuildConfig.DEBUG) Log.d(TAG, "recv ${text.take(200)}")
                 val obj = try {
                     JSONObject(text)
                 } catch (_: Exception) {
@@ -712,7 +714,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
      */
     suspend fun subscribeImeKeyboard() {
         subscribe("ssap://com.webos.service.ime/registerRemoteKeyboard") { p ->
-            Log.d(TAG, "IME: ${p.toString().take(160)}")
+            if (BuildConfig.DEBUG) Log.d(TAG, "IME: ${p.toString().take(160)}")
             if (p.has("focus")) imeFocus.value = p.optBoolean("focus")
         }
     }
@@ -791,7 +793,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                 val errorCode = payload.optString("errorCode")
                 val errorText = payload.optString("errorText")
                 if (errorCode.isNotEmpty() || errorText.isNotEmpty()) {
-                    Log.w(TAG, "erro da TV: id=$id code=$errorCode text=$errorText payload=$payload")
+                    Log.w(TAG, "erro da TV: id=$id code=$errorCode text=$errorText")
                 }
                 // erro no setPin: mantém a tela do código e mostra o erro
                 if (id == pendingPinId) {

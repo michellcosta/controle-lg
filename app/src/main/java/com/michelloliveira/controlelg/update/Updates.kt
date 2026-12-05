@@ -30,7 +30,8 @@ object Updates {
 
     private const val TAG = "Updates"
 
-    class Release(val version: String, val code: Long, val apkUrl: String)
+    /** [sha256]: hex minúsculo vindo do campo "digest" do asset na API do GitHub */
+    class Release(val version: String, val code: Long, val apkUrl: String, val sha256: String)
 
     data class State(
         val checking: Boolean = false,
@@ -118,6 +119,7 @@ object Updates {
                             if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                             val body = resp.body ?: throw IOException("resposta vazia")
                             val total = body.contentLength()
+                            val digest = java.security.MessageDigest.getInstance("SHA-256")
                             session.openWrite("controlelg.apk", 0, total).use { out ->
                                 body.byteStream().use { input ->
                                     val buf = ByteArray(64 * 1024)
@@ -126,6 +128,7 @@ object Updates {
                                         val n = input.read(buf)
                                         if (n < 0) break
                                         out.write(buf, 0, n)
+                                        digest.update(buf, 0, n)
                                         done += n
                                         if (total > 0) {
                                             update {
@@ -139,6 +142,10 @@ object Updates {
                                     }
                                 }
                                 session.fsync(out)
+                            }
+                            val got = digest.digest().joinToString("") { "%02x".format(it) }
+                            if (got != release.sha256) {
+                                throw IOException("hash do APK não confere — download descartado")
                             }
                         }
                     }
@@ -180,19 +187,27 @@ object Updates {
         val version = tag.removePrefix("v")
         val code = tagCode(tag) ?: return null
         var url: String? = null
+        var sha: String? = null
         val assets = o.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val a = assets.optJSONObject(i) ?: continue
                 if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
                     url = a.optString("browser_download_url")
+                    // GitHub expõe "digest": "sha256:<hex>" em cada asset
+                    sha = a.optString("digest")
+                        .removePrefix("sha256:")
+                        .lowercase()
+                        .takeIf { Regex("[0-9a-f]{64}").matches(it) }
                     break
                 }
             }
         }
         // sem asset .apk NÃO instala: cair para html_url baixaria uma página HTML
         url ?: return null
-        return Release(version, code, url)
+        // sem hash publicado não há como verificar a integridade: não oferece
+        sha ?: throw IOException("Release sem hash SHA-256 do APK — não é seguro instalar")
+        return Release(version, code, url, sha)
     }
 
     /**

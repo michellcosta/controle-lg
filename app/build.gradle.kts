@@ -22,27 +22,24 @@ android {
         applicationId = "com.michelloliveira.controlelg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10006
-        versionName = "1.0.6"
+        versionCode = 10007
+        versionName = "1.0.7"
         buildConfigField("String", "YT_API_KEY", "\"$ytApiKey\"")
     }
 
     signingConfigs {
         create("release") {
-            // assina o release com a chave de debug: permite atualizar por cima
-            // do app já pareado nos celulares, sem perder TV/YouTube vinculados.
-            // A chave tem backup em ~/keystores/ (fora de .android, que é
-            // apagado sem cerimônia) — sem esse backup, perder o arquivo
-            // significa nunca mais poder atualizar os apps instalados.
-            storeFile = file(
-                listOf(
-                    System.getProperty("user.home") + "/keystores/controle-lg-debug.keystore",
-                    System.getProperty("user.home") + "/.android/debug.keystore",
-                ).first { File(it).exists() },
-            )
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+            // chave de release própria; caminho e senhas ficam no local.properties
+            // (fora do git). FAÇA BACKUP de ~/keystores/controle-lg-release.jks e
+            // das senhas: sem eles nunca mais será possível atualizar os apps
+            // já instalados nos celulares.
+            val storePath = localProps.getProperty("RELEASE_STORE_FILE")
+            if (storePath != null && File(storePath).exists()) {
+                storeFile = File(storePath)
+                storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
+                keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+                keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
