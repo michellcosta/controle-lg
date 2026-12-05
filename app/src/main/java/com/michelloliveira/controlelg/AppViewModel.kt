@@ -218,6 +218,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineJogos = MutableStateFlow<List<JogoHoje>>(emptyList())
     val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
     val vitrineContinuar = MutableStateFlow<ContinuarAssistindo?>(null)
+    /** Filmes e séries com ponto guardado na TV (Saimo 2.1.17+), mais recentes primeiro. */
+    val vitrineContinuarLista = MutableStateFlow<List<ItemEmAndamento>>(emptyList())
     val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
     val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
     val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
@@ -423,6 +425,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
             } ?: emptyList()
             vitrineFavItens.value = r.optJSONArray("itens").mapObjs { itemVitrineDe(it) }
+            vitrineContinuarLista.value = r.optJSONArray("continuarLista").mapObjs {
+                ItemEmAndamento(
+                    item = itemVitrineDe(it),
+                    pos = it.optInt("pos"),
+                    dur = it.optInt("dur"),
+                    temporada = it.optInt("temporada"),
+                    episodio = it.optInt("episodio"),
+                )
+            }
             vitrineContinuar.value = r.optJSONObject("continuar")?.let {
                 ContinuarAssistindo(
                     titulo = it.optString("titulo"),
@@ -1273,6 +1284,8 @@ data class ItemVitrine(
     val sinopse: String,
     val categoria: String,
 )
+
+data class ItemEmAndamento(val item: ItemVitrine, val pos: Int, val dur: Int, val temporada: Int, val episodio: Int)
 
 data class CanalAgora(
     val canal: String,

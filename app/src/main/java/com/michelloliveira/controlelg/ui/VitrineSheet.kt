@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.CanalAgora
 import com.michelloliveira.controlelg.FilaVitrine
+import com.michelloliveira.controlelg.ItemEmAndamento
 import com.michelloliveira.controlelg.ItemVitrine
 import com.michelloliveira.controlelg.JogoHoje
 import com.michelloliveira.controlelg.ui.components.StaggerIn
@@ -480,6 +481,35 @@ private fun AbaInicio(vm: AppViewModel) {
     }
 }
 
+/** Capa com barra de progresso e "T1 E3 · faltam 20 min" para retomar. */
+@Composable
+private fun CartaoContinuar(e: ItemEmAndamento, onClick: () -> Unit) {
+    val interacao = remember { MutableInteractionSource() }
+    val faltam = ((e.dur - e.pos) / 60).coerceAtLeast(1)
+    val sub = (if (e.temporada > 0) "T${e.temporada} E${e.episodio} · " else "") + "faltam $faltam min"
+    Column(
+        Modifier
+            .width(104.dp)
+            .pressScale(interacao, 0.96f)
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box {
+            Capa(e.item.capa, 104.dp, 150.dp)
+            if (e.dur > 0) {
+                LinearProgressIndicator(
+                    progress = { (e.pos.toFloat() / e.dur).coerceIn(0f, 1f) },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                    color = Color.White,
+                    trackColor = Color(0x66000000),
+                )
+            }
+        }
+        Text(e.item.titulo, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 1)
+        Text(sub, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+    }
+}
+
 /** Capa em pé com o título embaixo, para as fileiras horizontais. */
 @Composable
 internal fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
@@ -811,12 +841,25 @@ private fun AbaLista(vm: AppViewModel) {
     val favoritos by vm.vitrineFavoritos.collectAsState()
     val continuar by vm.vitrineContinuar.collectAsState()
     val favItens by vm.vitrineFavItens.collectAsState()
-    if (continuar == null && favoritos.isEmpty() && favItens.isEmpty()) {
+    val emAndamento by vm.vitrineContinuarLista.collectAsState()
+    if (continuar == null && emAndamento.isEmpty() && favoritos.isEmpty() && favItens.isEmpty()) {
         Vazio("Nada por aqui ainda. Favorite algo no Saimo ou comece um filme.")
         return
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        continuar?.let { c ->
+        if (emAndamento.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Secao("Continuar assistindo")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(emAndamento.size) { i ->
+                            val e = emAndamento[i]
+                            CartaoContinuar(e) { abrirItem(vm, e.item) }
+                        }
+                    }
+                }
+            }
+        } else continuar?.let { c ->
             item {
                 Cartao(onClick = { vm.saimoContinuar() }, index = 0) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

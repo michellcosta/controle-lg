@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
@@ -155,10 +156,22 @@ fun AppRoot(vm: AppViewModel) {
 
             // sheet: ações do Saimo TV (canal, título, busca)
             if (showSaimoSheet && connected) {
-                val estado = rememberModalBottomSheetState()
+                val aba by vm.vitrineAba.collectAsState()
+                val detalhe by vm.vitrineDetalhe.collectAsState()
+                val temSaimo = rememberTemSaimo(vm)
+                // fora da home do card (buscar, ao vivo, jogos, lista, ficha)?
+                val telaInterna = detalhe != null || !temSaimo || aba != 0
+                val telaInternaAgora by rememberUpdatedState(telaInterna)
+                // só o Voltar (liberado aqui) pode descer o card numa tela interna; o dedo nunca
+                var liberarDescida by remember { mutableStateOf(false) }
+                val estado = rememberModalBottomSheetState(
+                    confirmValueChange = { novo ->
+                        novo == SheetValue.Expanded || liberarDescida || !telaInternaAgora
+                    },
+                )
                 // Se a pessoa puxou o card até o topo, ele continua em tela cheia nas outras telas.
                 var cheio by remember { mutableStateOf(false) }
-                val limite = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.1f).dp.toPx() }
+                val limite = with(LocalDensity.current) { (LocalConfiguration.current.screenHeightDp * 0.25f).dp.toPx() }
                 LaunchedEffect(estado) {
                     snapshotFlow { runCatching { estado.requireOffset() }.getOrNull() to estado.currentValue }
                         .collect { (deslocamento, valor) ->
@@ -168,17 +181,15 @@ fun AppRoot(vm: AppViewModel) {
                         }
                 }
                 val escopo = rememberCoroutineScope()
-                val aba by vm.vitrineAba.collectAsState()
-                val detalhe by vm.vitrineDetalhe.collectAsState()
-                val temSaimo = rememberTemSaimo(vm)
-                // fora da home do card (buscar, ao vivo, jogos, lista, ficha)?
-                val telaInterna = detalhe != null || !temSaimo || aba != 0
-                // em tela cheia, as telas internas não descem com o dedo: só pelo voltar
-                val trava = cheio && telaInterna
+                // telas internas (buscar, ao vivo, jogos, lista, ficha) nunca descem com o dedo: só pelo voltar; só a home do Saimo desce
+                val trava = telaInterna
                 val engole = rememberDraggableState { }
                 val travaArrasto = if (trava) Modifier.draggable(engole, Orientation.Vertical) else Modifier
+                // em tela cheia o conteúdo nunca puxa o card (nem arrasto na diagonal de uma fileira);
+                // na home só a alça desce o card
+                val travaConteudo = if (cheio || telaInterna) Modifier.draggable(engole, Orientation.Vertical) else Modifier
                 ModalBottomSheet(
-                    onDismissRequest = { vm.closeSaimoSheet() },
+                    onDismissRequest = { if (!telaInterna) vm.closeSaimoSheet() },
                     sheetState = estado,
                     containerColor = Color(0xFF0F131A),
                     dragHandle = {
@@ -190,12 +201,13 @@ fun AppRoot(vm: AppViewModel) {
                         when {
                             detalhe != null -> vm.vitrineFecharDetalhe()
                             temSaimo && aba != 0 -> vm.vitrineAba.value = 0
-                            cheio -> escopo.launch { estado.partialExpand() }
-                            else -> vm.closeSaimoSheet()
+                            cheio -> escopo.launch { liberarDescida = true; estado.partialExpand(); liberarDescida = false }
+                            // desce animado e só então tira o card
+                            else -> escopo.launch { liberarDescida = true; estado.hide(); vm.closeSaimoSheet() }
                         }
                     }
                     CompositionLocalProvider(LocalCardCheio provides cheio) {
-                        Box(travaArrasto) { SaimoSheetContent(vm) }
+                        Box(travaConteudo) { SaimoSheetContent(vm) }
                     }
                 }
             }
