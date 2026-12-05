@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -292,6 +293,7 @@ private fun ControlesFilme(vm: AppViewModel, t: JSONObject, onPainel: (String) -
                     disabledInactiveTrackColor = Color(0x14FFFFFF),
                 ),
             )
+            FaixaMarcas(t.optJSONArray("marcas"), dur)
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 val atual = if (arrastando) (valor * dur).toInt() else pos
                 Text(mmss(atual), style = Tabular.merge(MaterialTheme.typography.labelMedium), color = TextoSuave)
@@ -340,6 +342,39 @@ private fun ControlesFilme(vm: AppViewModel, t: JSONObject, onPainel: (String) -
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (ehSerie) AtalhoPainel(Icons.Filled.FormatListNumbered, "Episódios", Modifier.weight(1f)) { onPainel("episodios") }
             AtalhoPainel(Icons.Filled.Subtitles, "Áudio e legenda", Modifier.weight(1f)) { onPainel("faixas") }
+        }
+    }
+}
+
+/**
+ * Faixa fina sob a barra com os trechos que dá para pular: abertura, recapitulação e prévia em
+ * verde, créditos em âmbar. Usa a mesma largura útil da barra (o botão do Slider tem 10 dp de folga).
+ */
+@Composable
+private fun FaixaMarcas(marcas: org.json.JSONArray?, dur: Int) {
+    if (marcas == null || marcas.length() == 0 || dur <= 0) return
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .height(6.dp)
+            .semantics { contentDescription = "Trechos que podem ser pulados" },
+    ) {
+        drawRoundRect(Color(0x14FFFFFF), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+        for (k in 0 until marcas.length()) {
+            val m = marcas.optJSONObject(k) ?: continue
+            val ini = m.optInt("i").coerceIn(0, dur)
+            val fim = (if (m.optInt("f", -1) < 0) dur else m.optInt("f")).coerceIn(ini, dur)
+            if (fim <= ini) continue
+            val cor = if (m.optString("t") == "creditos") Ambar else Mint
+            val x = size.width * ini / dur
+            val w = (size.width * (fim - ini) / dur).coerceAtLeast(4.dp.toPx())
+            drawRoundRect(
+                cor.copy(alpha = 0.85f),
+                topLeft = androidx.compose.ui.geometry.Offset(x, 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
+            )
         }
     }
 }
