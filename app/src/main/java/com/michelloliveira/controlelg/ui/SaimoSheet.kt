@@ -747,6 +747,7 @@ private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
         "aovivo" -> 2
         "jogos" -> 3
         "favoritos" -> 4
+        "ondemand" -> 5
         else -> -1
     }
     when {

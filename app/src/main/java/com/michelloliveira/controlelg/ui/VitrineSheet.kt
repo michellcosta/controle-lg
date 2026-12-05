@@ -124,7 +124,9 @@ fun VitrineContent(vm: AppViewModel) {
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
     // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
-    val abas = listOf("Buscar", "Ao vivo", "Jogos", "Favoritos")
+    val abas = listOf("Buscar", "Ao vivo", "Jogos", "On Demand", "Favoritos")
+    // posição da pílula -> número da aba (On Demand é a 5, Favoritos segue 4)
+    val abaIds = listOf(1, 2, 3, 5, 4)
     val cheio = LocalCardCheio.current
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val alturaMod = if (cheio) Modifier.fillMaxHeight() else Modifier.height(altura)
@@ -144,6 +146,7 @@ fun VitrineContent(vm: AppViewModel) {
             2 -> { vm.vitrineCarregarCanais(); vm.vitrineCarregarLista() }
             3 -> vm.vitrineCarregarJogos()
             4 -> vm.vitrineCarregarLista()
+            5 -> vm.vitrineCarregarDescobrir()
         }
     }
 
@@ -161,11 +164,11 @@ fun VitrineContent(vm: AppViewModel) {
                 }
             }
             Text(
-                if (temSaimo) abas.getOrElse((aba - 1).coerceAtLeast(0)) { "Catálogo" } else "Buscar",
+                if (temSaimo) abas.getOrElse(abaIds.indexOf(aba)) { "Catálogo" } else "Buscar",
                 style = MaterialTheme.typography.titleLarge, color = Texto,
             )
         }
-        if (temSaimo) Abas(abas, (aba - 1).coerceIn(0, 3)) { vm.vitrineAba.value = it + 1 }
+        if (temSaimo) Abas(abas, abaIds.indexOf(aba).coerceAtLeast(0)) { vm.vitrineAba.value = abaIds[it] }
         // faixa fixa de 3dp: o conteúdo não pula quando o carregamento liga/desliga
         Box(Modifier.fillMaxWidth().height(3.dp)) {
             if (carregando) LinearProgressIndicator(
@@ -185,6 +188,7 @@ fun VitrineContent(vm: AppViewModel) {
                 1, 0 -> AbaBusca(vm, temSaimo)
                 2 -> AbaAoVivo(vm)
                 3 -> AbaJogos(vm)
+                5 -> AbaInicio(vm)
                 else -> AbaLista(vm)
             }
         }
@@ -210,7 +214,7 @@ private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit)
             val interacao = remember { MutableInteractionSource() }
             Box(
                 Modifier
-                    .weight(1f)
+                    .weight(if (nome.length > 8) 1.35f else 1f)
                     .height(38.dp)
                     .pressScale(interacao, 0.96f, hapticOnPress = true)
                     .background(fundo, RoundedCornerShape(14.dp))
@@ -218,7 +222,7 @@ private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit)
                 contentAlignment = Alignment.Center,
             ) {
                 PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(14.dp))
-                Text(nome, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
+                Text(nome, style = MaterialTheme.typography.labelMedium, color = cor, maxLines = 1, softWrap = false)
             }
         }
     }
