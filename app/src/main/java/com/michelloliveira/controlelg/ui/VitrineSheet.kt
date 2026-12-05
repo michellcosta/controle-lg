@@ -409,16 +409,16 @@ private fun AbaInicio(vm: AppViewModel) {
     }
     // On Demand: Tudo ou uma categoria da TV (cada uma traz as próprias fileiras)
     val secoes by vm.vitrineSecoes.collectAsState()
-    val cats = listOf("Tudo" to "", "Filmes" to "filmes", "Séries" to "series", "Animes" to "animes", "Doramas" to "doramas", "Novelas" to "novelas", "Kids" to "kids", "Novelinhas" to "novelinhas")
+    val cats = listOf("Tudo" to "", "Filmes" to "filmes", "Séries" to "series", "Animes" to "animes", "Doramas" to "doramas", "Novelas" to "novelas", "Kids" to "kids")
     var sel by remember { mutableStateOf("") }
-    LaunchedEffect(sel) { if (sel.isNotEmpty() && sel != "novelinhas" && secoes[sel] == null) vm.vitrineCarregarSecao(sel) }
+    LaunchedEffect(sel) { if (sel.isNotEmpty() && secoes[sel] == null) vm.vitrineCarregarSecao(sel) }
     val filtradas = if (sel.isEmpty()) filas else (secoes[sel] ?: emptyList())
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(cats.size) { i ->
             val (nome, chave) = cats[i]
             ChipVitrine(nome, sel == chave) {
-                if (chave == "novelinhas") vm.saimoAbrirSecao("novelinhas", "Novelinhas") else sel = chave
+                sel = chave
             }
         }
     }
@@ -1020,11 +1020,11 @@ private fun AbaLista(vm: AppViewModel) {
             }
         }
         if (favItens.isNotEmpty()) {
-            // organizados como na TV: Canais, Filmes, Séries, Animes, Doramas, Novelas, Kids, Novelinhas
-            val ordem = listOf("canais", "filmes", "series", "animes", "doramas", "novelas", "kids", "novelinhas")
+            // organizados como na TV: Canais, Filmes, Séries, Animes, Doramas, Novelas, Kids
+            val ordem = listOf("canais", "filmes", "series", "animes", "doramas", "novelas", "kids")
             val nomes = mapOf(
                 "canais" to "Canais", "filmes" to "Filmes", "series" to "Séries", "animes" to "Animes",
-                "doramas" to "Doramas", "novelas" to "Novelas", "kids" to "Kids", "novelinhas" to "Novelinhas",
+                "doramas" to "Doramas", "novelas" to "Novelas", "kids" to "Kids",
             )
             val grupos = favItens.groupBy { f ->
                 f.secao.ifBlank { when (f.tipo) { "channel" -> "canais"; "movie" -> "filmes"; else -> "series" } }
