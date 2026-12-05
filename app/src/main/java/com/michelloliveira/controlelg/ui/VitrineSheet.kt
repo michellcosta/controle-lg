@@ -89,7 +89,8 @@ fun VitrineContent(vm: AppViewModel) {
     val fg by vm.tv.foregroundApp.collectAsState()
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
-    val abas = listOf("Início", "Buscar", "Ao vivo", "Jogos", "Lista")
+    // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
+    val abas = listOf("Buscar", "Ao vivo", "Jogos", "Lista")
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val detalhe by vm.vitrineDetalhe.collectAsState()
 
@@ -104,7 +105,6 @@ fun VitrineContent(vm: AppViewModel) {
     // carrega ao entrar na aba (e quando a ponte sobe)
     LaunchedEffect(aba) {
         when (aba) {
-            0 -> vm.vitrineCarregarDescobrir()
             2 -> vm.vitrineCarregarCanais()
             3 -> vm.vitrineCarregarJogos()
             4 -> vm.vitrineCarregarLista()
@@ -112,11 +112,11 @@ fun VitrineContent(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxWidth().height(altura).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().height(altura).semPuxarSheet().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(if (temSaimo) "Catálogo" else "Buscar", style = MaterialTheme.typography.titleLarge, color = Texto)
-        if (temSaimo) Abas(abas, aba) { vm.vitrineAba.value = it }
+        if (temSaimo) Abas(abas, (aba - 1).coerceIn(0, 3)) { vm.vitrineAba.value = it + 1 }
         // faixa fixa de 3dp: o conteúdo não pula quando o carregamento liga/desliga
         Box(Modifier.fillMaxWidth().height(3.dp)) {
             if (carregando) LinearProgressIndicator(
@@ -132,8 +132,7 @@ fun VitrineContent(vm: AppViewModel) {
         if (aviso != null) Text(aviso, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
         Box(Modifier.fillMaxSize()) {
             when (if (temSaimo) aba else 1) {
-                0 -> AbaInicio(vm)
-                1 -> AbaBusca(vm, temSaimo)
+                1, 0 -> AbaBusca(vm, temSaimo)
                 2 -> AbaAoVivo(vm)
                 3 -> AbaJogos(vm)
                 else -> AbaLista(vm)
@@ -220,7 +219,7 @@ internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Bo
                 model = url,
                 contentDescription = null,
                 contentScale = if (logo) ContentScale.Fit else ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().then(if (logo) Modifier.padding(6.dp) else Modifier),
+                modifier = Modifier.fillMaxSize().then(if (logo) Modifier.padding(if (largura < 32.dp) 2.dp else 6.dp) else Modifier),
             )
         }
     }
@@ -594,31 +593,95 @@ private fun AbaJogos(vm: AppViewModel) {
     val jogos by vm.vitrineJogos.collectAsState()
     val hora = remember { SimpleDateFormat("HH:mm", Locale("pt", "BR")) }
     if (jogos.isEmpty()) {
-        Vazio("Carregando os jogos de hoje…")
+        Vazio("Carregando os jogos…")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(jogos.size) { i ->
-            val j = jogos[i]
-            val podeAbrir = j.canal.isNotBlank()
-            Cartao(onClick = if (podeAbrir) ({ vm.saimoAbrirCanal(j.canal) }) else null, index = i) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${j.casa}  ${j.placar.ifBlank { "x" }}  ${j.fora}", style = MaterialTheme.typography.titleSmall, color = Texto)
-                    val aoVivo = j.estado == "in"
-                    val quando = when (j.estado) {
-                        "in" -> "AO VIVO" + if (j.resumo.isNotBlank()) " · ${j.resumo}" else ""
-                        "post" -> "Encerrado"
-                        else -> if (j.inicio > 0) hora.format(Date(j.inicio)) else j.resumo
-                    }
-                    Text(quando, style = MaterialTheme.typography.labelMedium, color = if (aoVivo) Mint else TextoSuave)
-                    Text(
-                        listOf(j.liga, j.canal.ifBlank { "canal fora da lista" }).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextoSuave,
-                    )
-                }
+    // fileiras por horário, como no app Android do Saimo: ao vivo agora, em breve, hoje, amanhã
+    val grupos = remember(jogos) {
+        val agora = System.currentTimeMillis()
+        fun diaDe(t: Long): Int {
+            val c = java.util.Calendar.getInstance()
+            c.timeInMillis = t
+            return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+        }
+        val hoje = diaDe(agora)
+        val amanha = diaDe(agora + 24L * 3600 * 1000)
+        val ordem = listOf("Ao vivo agora", "Em breve", "Hoje", "Amanhã", "Depois", "Encerrados")
+        val mapa = jogos.groupBy { j ->
+            when {
+                j.estado == "in" -> "Ao vivo agora"
+                j.estado == "post" -> "Encerrados"
+                j.inicio <= 0 -> "Hoje"
+                j.inicio - agora in 0..(3L * 3600 * 1000) -> "Em breve"
+                diaDe(j.inicio) <= hoje -> "Hoje"
+                diaDe(j.inicio) == amanha -> "Amanhã"
+                else -> "Depois"
             }
         }
+        ordem.mapNotNull { k -> mapa[k]?.sortedBy { it.inicio }?.let { k to it } }
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        var n = 0
+        grupos.forEach { (titulo, lista) ->
+            item(key = "t_$titulo") { Secao(titulo) }
+            items(lista.size, key = { "${titulo}_${lista[it].casa}_${lista[it].fora}_${lista[it].inicio}" }) { i ->
+                val j = lista[i]
+                CartaoJogo(j, hora, index = n + i) { if (j.canal.isNotBlank()) vm.saimoAbrirCanal(j.canal) }
+            }
+            n += lista.size
+        }
+    }
+}
+
+@Composable
+private fun CartaoJogo(j: com.michelloliveira.controlelg.JogoHoje, hora: SimpleDateFormat, index: Int, onAbrir: () -> Unit) {
+    val aoVivo = j.estado == "in"
+    val podeAbrir = j.canal.isNotBlank()
+    Cartao(onClick = if (podeAbrir) onAbrir else null, index = index) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // campeonato + situação
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (j.ligaLogo.isNotBlank()) Capa(j.ligaLogo, 18.dp, 18.dp, logo = true)
+                Text(j.liga, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, modifier = Modifier.weight(1f))
+                val situacao = when (j.estado) {
+                    "in" -> "AO VIVO" + if (j.resumo.isNotBlank()) " · ${j.resumo}" else ""
+                    "post" -> "Encerrado"
+                    else -> if (j.inicio > 0) hora.format(Date(j.inicio)) else j.resumo
+                }
+                Text(situacao, style = MaterialTheme.typography.labelMedium, color = if (aoVivo) Mint else TextoSuave, maxLines = 1)
+            }
+            // escudos e placar
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Time(j.casa, j.casaLogo, Modifier.weight(1f))
+                val centro = if (j.estado == "pre" || j.placar.isBlank()) "x" else j.placar
+                Text(
+                    centro,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (aoVivo) Mint else Texto,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                )
+                Time(j.fora, j.foraLogo, Modifier.weight(1f))
+            }
+            // canal
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (j.canalLogo.isNotBlank()) Capa(j.canalLogo, 22.dp, 22.dp, logo = true)
+                Text(
+                    if (podeAbrir) j.canal else "Canal fora da lista",
+                    style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Time(nome: String, logo: String, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Capa(logo, 44.dp, 44.dp, logo = true)
+        Text(
+            nome, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 

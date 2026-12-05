@@ -67,6 +67,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,6 +97,19 @@ private val TextoSuave = Color(0xFF9AA3AE)
 private val Mint = Color(0xFF7DFFB3)
 private val Ambar = Color(0xFFF5C518)
 
+/**
+ * Rolar o conteúdo não arrasta mais o card: a sobra do gesto (no topo ou no fim da lista)
+ * é consumida aqui, antes de chegar ao ModalBottomSheet. O card ainda fecha pela alça,
+ * tocando fora ou pelo voltar.
+ */
+internal fun Modifier.semPuxarSheet(): Modifier = this.nestedScroll(object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+})
+
 /** Números sem "tremer" quando mudam (tabular). */
 private val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
@@ -111,6 +129,7 @@ fun SaimoSheetContent(vm: AppViewModel) {
     Column(
         Modifier
             .fillMaxWidth()
+            .semPuxarSheet()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp),
@@ -675,7 +694,6 @@ private val destinos = listOf(
 private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
     // Ao vivo, Jogos, On Demand e Favoritos aparecem aqui no celular (Catálogo); o resto vai para a TV.
     val aba = when (d.secao) {
-        "ondemand" -> 0
         "aovivo" -> 2
         "jogos" -> 3
         "favoritos" -> 4

@@ -402,6 +402,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     else "${it.optInt("placarCasa")} x ${it.optInt("placarFora")}",
                     canal = it.optString("canal"),
                     inicio = it.optLong("inicio"),
+                    casaLogo = it.optString("casaLogo"),
+                    foraLogo = it.optString("foraLogo"),
+                    ligaLogo = it.optString("ligaLogo"),
+                    canalLogo = it.optString("canalLogo"),
                 )
             }
         }
@@ -1281,6 +1285,10 @@ data class JogoHoje(
     val placar: String,
     val canal: String,
     val inicio: Long,
+    val casaLogo: String = "",
+    val foraLogo: String = "",
+    val ligaLogo: String = "",
+    val canalLogo: String = "",
 )
 
 data class DetalheTv(
