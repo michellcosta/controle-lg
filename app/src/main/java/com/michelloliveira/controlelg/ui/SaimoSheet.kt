@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -136,6 +137,7 @@ fun SaimoSheetContent(vm: AppViewModel) {
         else -> aba
     }
     AnimatedContent(
+        modifier = if (LocalCardCheio.current) Modifier.fillMaxHeight() else Modifier,
         targetState = tela,
         transitionSpec = {
             (fadeIn(tween(180, delayMillis = 60, easing = EaseOut)) togetherWith fadeOut(tween(110, easing = EaseOut)))

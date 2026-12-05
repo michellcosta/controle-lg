@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -84,6 +85,9 @@ private val Superficie = Color(0xFF141922)
  * Catálogo do Saimo no celular: buscar, o que passa agora, jogos e minha lista.
  * Os dados vêm do Saimo pela ponte; um toque manda a TV abrir.
  */
+/** O card está em tela cheia (a pessoa puxou até o topo)? Então as outras telas também ocupam a tela toda. */
+val LocalCardCheio = androidx.compose.runtime.compositionLocalOf { false }
+
 /** O Saimo está instalado/conectado na TV? Sem ele o card só tem a busca (YouTube e apps). */
 @Composable
 internal fun rememberTemSaimo(vm: AppViewModel): Boolean {
@@ -105,12 +109,14 @@ fun VitrineContent(vm: AppViewModel) {
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
     // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
     val abas = listOf("Buscar", "Ao vivo", "Jogos", "Lista")
+    val cheio = LocalCardCheio.current
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val alturaMod = if (cheio) Modifier.fillMaxHeight() else Modifier.height(altura)
     val detalhe by vm.vitrineDetalhe.collectAsState()
 
     // ficha aberta: ocupa o lugar das abas (as abas voltam ao tocar em Voltar)
     detalhe?.let { d ->
-        Column(Modifier.fillMaxWidth().height(altura).padding(horizontal = 20.dp)) {
+        Column(Modifier.fillMaxWidth().then(alturaMod).padding(horizontal = 20.dp)) {
             DetalheContent(vm, d)
         }
         return
@@ -126,7 +132,7 @@ fun VitrineContent(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxWidth().height(altura).semPuxarSheet().padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().then(alturaMod).semPuxarSheet().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
