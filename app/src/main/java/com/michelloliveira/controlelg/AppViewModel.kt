@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.michelloliveira.controlelg.data.TvRepository
 import com.michelloliveira.controlelg.tv.DiscoveredTv
+import com.michelloliveira.controlelg.tv.PonteServer
 import com.michelloliveira.controlelg.tv.Lounge
 import com.michelloliveira.controlelg.tv.Ssdp
 import com.michelloliveira.controlelg.tv.TvApp
@@ -14,14 +15,19 @@ import com.michelloliveira.controlelg.tv.TvConnectionState
 import com.michelloliveira.controlelg.tv.TvNetwork
 import com.michelloliveira.controlelg.tv.Wol
 import com.michelloliveira.controlelg.update.Updates
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -127,6 +133,194 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSaimoSheet() {
         saimoError.value = null
         showSaimoSheet.value = true
+        conectarPonte()
+    }
+
+    // ---- Ponte local com o Saimo: o celular é o servidor, o Saimo conecta ----
+
+    private var ponte: PonteServer? = null
+    private var ponteToken = ""
+    val ponteConectada = MutableStateFlow(false)
+    /** último estado enviado pelo Saimo: {tela, tocando:{titulo, pos, dur, ...}} */
+    val saimoEstado = MutableStateFlow<JSONObject?>(null)
+    private val respostas = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
+    private val proximoReq = AtomicInteger(1)
+
+    private fun garantirPonte(): PonteServer {
+        ponte?.let { return it }
+        val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        ponteToken = bytes.joinToString("") { "%02x".format(it) }
+        val srv = PonteServer(ponteToken, ::aoTextoPonte) { ligada ->
+            ponteConectada.value = ligada
+            if (!ligada) saimoEstado.value = null
+        }
+        srv.iniciar()
+        ponte = srv
+        return srv
+    }
+
+    private fun aoTextoPonte(texto: String) {
+        val j = try { JSONObject(texto) } catch (_: Exception) { return }
+        when (j.optString("t")) {
+            "estado" -> saimoEstado.value = j.optJSONObject("e")
+            "res" -> respostas.remove(j.optInt("id"))?.complete(j)
+        }
+    }
+
+    /** Pede ao Saimo para conectar na ponte (launch com o endereço do celular). */
+    fun conectarPonte() {
+        if (ponteConectada.value) return
+        val ip = PonteServer.ipLocal() ?: run {
+            saimoError.value = "Sem Wi-Fi: não achei o IP do celular"
+            return
+        }
+        val srv = garantirPonte()
+        saimoExec(
+            JSONObject().put("acao", "ponte")
+                .put("url", "ws://$ip:${srv.porta}")
+                .put("token", ponteToken),
+            "Ligando ao Saimo…",
+        )
+    }
+
+    /** Pergunta ao Saimo (busca, guia, jogos…) pela ponte; null se sem ponte ou sem resposta. */
+    suspend fun saimoPerguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
+        val srv = ponte ?: return null
+        if (!srv.conectado()) return null
+        val id = proximoReq.getAndIncrement()
+        val espera = CompletableDeferred<JSONObject>()
+        respostas[id] = espera
+        val ok = srv.enviar(
+            JSONObject().put("t", "req").put("id", id).put("q", q).put("args", args).toString(),
+        )
+        if (!ok) {
+            respostas.remove(id)
+            return null
+        }
+        val r = withTimeoutOrNull(15_000) { espera.await() }
+        respostas.remove(id)
+        return r?.takeIf { it.optBoolean("ok") }?.optJSONObject("dados")
+            ?: r?.takeIf { it.optBoolean("ok") }?.let { JSONObject().put("lista", it.optJSONArray("dados")) }
+    }
+
+    // ---- Vitrine: o celular pergunta, o Saimo responde pela ponte ----------
+
+    val showVitrine = MutableStateFlow(false)
+    val vitrineBusca = MutableStateFlow<List<ItemVitrine>>(emptyList())
+    val vitrineAgora = MutableStateFlow<List<CanalAgora>>(emptyList())
+    val vitrineJogos = MutableStateFlow<List<JogoHoje>>(emptyList())
+    val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
+    val vitrineContinuar = MutableStateFlow<ContinuarAssistindo?>(null)
+    val vitrineCarregando = MutableStateFlow(false)
+    val vitrineMsg = MutableStateFlow<String?>(null)
+    private var buscaJob: kotlinx.coroutines.Job? = null
+
+    fun openVitrine() {
+        conectarPonte()
+        showVitrine.value = true
+        vitrineMsg.value = null
+    }
+
+    fun closeVitrine() {
+        showVitrine.value = false
+    }
+
+    private suspend fun perguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
+        vitrineCarregando.value = true
+        try {
+            val r = saimoPerguntar(q, args)
+            vitrineMsg.value = if (r == null) "Sem resposta do Saimo. Abra o Saimo na TV e tente de novo." else null
+            return r
+        } finally {
+            vitrineCarregando.value = false
+        }
+    }
+
+    private fun <T> JSONArray?.mapObjs(f: (JSONObject) -> T): List<T> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(f) }
+    }
+
+    /** Busca com espera de 400 ms: só pergunta quando a pessoa para de digitar. */
+    fun vitrineBuscar(q: String) {
+        buscaJob?.cancel()
+        if (q.trim().length < 2) {
+            vitrineBusca.value = emptyList()
+            return
+        }
+        buscaJob = viewModelScope.launch {
+            delay(400)
+            val r = perguntar("busca", JSONObject().put("q", q.trim()))
+            vitrineBusca.value = r?.optJSONArray("lista").mapObjs {
+                ItemVitrine(
+                    titulo = it.optString("titulo"),
+                    tipo = it.optString("tipo"),
+                    ano = it.optInt("ano"),
+                    capa = it.optString("capa"),
+                    sinopse = it.optString("sinopse"),
+                    categoria = it.optString("categoria"),
+                )
+            }
+        }
+    }
+
+    fun vitrineCarregarAgora() {
+        viewModelScope.launch {
+            val r = perguntar("agora", JSONObject().put("limite", 24)) ?: return@launch
+            vitrineAgora.value = r.optJSONArray("lista").mapObjs {
+                CanalAgora(
+                    canal = it.optString("canal"),
+                    logo = it.optString("logo"),
+                    agora = it.optString("agora"),
+                    proximo = it.optString("proximo"),
+                    progresso = it.optDouble("progresso", 0.0).toFloat().coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+
+    fun vitrineCarregarJogos() {
+        viewModelScope.launch {
+            val r = perguntar("jogos") ?: return@launch
+            vitrineJogos.value = r.optJSONArray("lista").mapObjs {
+                JogoHoje(
+                    casa = it.optString("casa"),
+                    fora = it.optString("fora"),
+                    liga = it.optString("liga"),
+                    estado = it.optString("estado"),
+                    resumo = it.optString("resumo"),
+                    placar = if (it.isNull("placarCasa") || it.isNull("placarFora")) ""
+                    else "${it.optInt("placarCasa")} x ${it.optInt("placarFora")}",
+                    canal = it.optString("canal"),
+                    inicio = it.optLong("inicio"),
+                )
+            }
+        }
+    }
+
+    fun vitrineCarregarLista() {
+        viewModelScope.launch {
+            val r = perguntar("minhaLista") ?: return@launch
+            vitrineFavoritos.value = r.optJSONArray("favoritos")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            } ?: emptyList()
+            vitrineContinuar.value = r.optJSONObject("continuar")?.let {
+                ContinuarAssistindo(
+                    titulo = it.optString("titulo"),
+                    pos = it.optInt("pos"),
+                    dur = it.optInt("dur"),
+                    capa = it.optString("capa"),
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        ponte?.let {
+            it.enviar("""{"t":"bye"}""")
+            it.parar()
+        }
+        super.onCleared()
     }
 
     fun closeSaimoSheet() {
@@ -138,6 +332,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // "id" único: o Saimo ignora a mesma ordem chegando duas vezes
         // (webOSRelaunch + relaunch) — essencial para pausar/próximo canal.
         params.put("id", System.currentTimeMillis())
+        // Com a ponte de pé o Saimo está aberto: manda direto, sem relançar.
+        if (params.optString("acao") != "ponte" &&
+            ponte?.enviar(JSONObject().put("t", "ordem").put("ordem", params).toString()) == true
+        ) {
+            saimoError.value = null
+            voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
+            return@launchTv
+        }
         val r = tv.launchSaimo(params)
         val falhou = r == null ||
             r.has("errorText") ||
@@ -227,6 +429,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showSettings.value = false
                     showAppPicker.value = false
                     showSaimoSheet.value = false
+                    showVitrine.value = false
                 }
             }
         }
@@ -739,3 +942,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val UPDATE_REPO = "michellcosta/controle-lg"
     }
 }
+
+data class ItemVitrine(
+    val titulo: String,
+    val tipo: String, // "movie", "series" ou "channel"
+    val ano: Int,
+    val capa: String,
+    val sinopse: String,
+    val categoria: String,
+)
+
+data class CanalAgora(
+    val canal: String,
+    val logo: String,
+    val agora: String,
+    val proximo: String,
+    val progresso: Float,
+)
+
+data class JogoHoje(
+    val casa: String,
+    val fora: String,
+    val liga: String,
+    val estado: String, // "pre", "in", "post"
+    val resumo: String,
+    val placar: String,
+    val canal: String,
+    val inicio: Long,
+)
+
+data class ContinuarAssistindo(val titulo: String, val pos: Int, val dur: Int, val capa: String)

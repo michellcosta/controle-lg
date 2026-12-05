@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +42,8 @@ import com.michelloliveira.controlelg.ui.components.hapticTap
 @Composable
 fun SaimoSheetContent(vm: AppViewModel) {
     val error by vm.saimoError.collectAsState()
+    val ligada by vm.ponteConectada.collectAsState()
+    val estado by vm.saimoEstado.collectAsState()
     val view = LocalView.current
     val buzz: () -> Unit = { view.hapticTap() }
 
@@ -58,6 +61,13 @@ fun SaimoSheetContent(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Text("Saimo TV", style = MaterialTheme.typography.titleMedium)
+        AgoraNoSaimo(ligada, estado)
+        Button(
+            onClick = { buzz(); vm.closeSaimoSheet(); vm.openVitrine() },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Explorar o catálogo no celular")
+        }
 
         // ------------------------------------------ controle do que está tocando
         Text("Reprodução", style = MaterialTheme.typography.labelLarge)
@@ -205,5 +215,56 @@ private fun RowScope.Botao(texto: String, buzz: () -> Unit, onClick: () -> Unit)
         modifier = Modifier.weight(1f),
     ) {
         Text(texto, maxLines = 1)
+    }
+}
+
+private fun mmss(seg: Int): String {
+    val s = seg.coerceAtLeast(0)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val r = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
+}
+
+/** Faixa "tocando agora" — vem do Saimo pela ponte local. */
+@Composable
+private fun AgoraNoSaimo(ligada: Boolean, estado: org.json.JSONObject?) {
+    val t = estado?.optJSONObject("tocando")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        when {
+            !ligada -> Text(
+                "Conectando ao Saimo… (abra o Saimo na TV se não aparecer)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            t == null -> Text(
+                "Saimo conectado · tela: ${estado?.optString("tela").orEmpty()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            else -> {
+                val serie = t.optString("serie")
+                val titulo = if (serie.isNotEmpty()) serie else t.optString("titulo")
+                Text(titulo, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                val ep = t.optString("episodio")
+                if (serie.isNotEmpty() && ep.isNotEmpty()) {
+                    Text(ep, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+                val dur = t.optInt("dur")
+                val pos = t.optInt("pos")
+                val status = when {
+                    t.optBoolean("aoVivo") -> "AO VIVO · fonte ${t.optInt("fonte")}/${t.optInt("fontes")}"
+                    t.optBoolean("pausado") -> "Pausado · ${mmss(pos)} / ${mmss(dur)}"
+                    else -> "${mmss(pos)} / ${mmss(dur)}"
+                }
+                Text(status, style = MaterialTheme.typography.bodySmall)
+                if (!t.optBoolean("aoVivo") && dur > 0) {
+                    LinearProgressIndicator(
+                        progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 }
