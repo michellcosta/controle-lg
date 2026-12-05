@@ -266,32 +266,24 @@ internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Bo
 }
 
 /**
- * Busca universal: filmes, séries e canais do Saimo (se instalado), vídeos do YouTube
- * (se a chave estiver configurada) e apps da TV. O microfone fala ou digita pela pessoa.
+ * Busca do Saimo TV: só filmes, séries e canais do catálogo dele (nada de YouTube nem apps).
+ * O microfone fala e a busca roda com o que foi dito.
  */
 @Composable
 private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
     val itens by vm.vitrineBusca.collectAsState()
     val q by vm.vitrineTexto.collectAsState()
-    val yt by vm.vitrineYt.collectAsState()
-    val ytBuscando by vm.vitrineYtBuscando.collectAsState()
-    val ytChave by vm.ytApiKey.collectAsState()
-    val apps by vm.apps.collectAsState()
     val escutar by vm.vitrineEscutar.collectAsState()
-    val termo = q.trim().lowercase()
-    val appsAchados = remember(apps, termo) {
-        if (termo.length < 2) emptyList() else apps.filter { it.title.lowercase().contains(termo) }.take(4)
-    }
 
     val fala = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         val dito = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!dito.isNullOrBlank()) vm.handleVoiceCommand(dito)
+        if (!dito.isNullOrBlank()) { vm.vitrineTexto.value = dito; vm.vitrineBuscar(dito, completo = true) }
     }
     val ouvir = {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que procurar ou “abrir Netflix”")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o filme, série ou canal")
         }
         try {
             fala.launch(intent)
@@ -312,7 +304,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
             value = q,
             onValueChange = { vm.vitrineTexto.value = it; vm.vitrineBuscar(it) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(if (temSaimo) "Filme, série, canal, vídeo ou app" else "Vídeo do YouTube ou app da TV", color = TextoSuave) },
+            placeholder = { Text("Filme, série ou canal do Saimo", color = TextoSuave) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
             trailingIcon = {
                 CircleButton(sizeDp = 38.dp, onClick = { ouvir() }, modifier = Modifier.padding(end = 6.dp)) {
@@ -334,60 +326,22 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
             // confirmar no teclado também procura vídeos (digitando só procura no catálogo: poupa a cota do YouTube)
             keyboardActions = KeyboardActions(onSearch = { vm.vitrineBuscar(q, completo = true) }),
         )
-        val semNada = itens.isEmpty() && yt.isEmpty() && appsAchados.isEmpty()
+        val semNada = itens.isEmpty()
         if (semNada) {
             Vazio(
                 when {
+                    !temSaimo -> "Abra o Saimo na TV para buscar filmes, séries e canais."
                     q.trim().length < 2 -> "Digite pelo menos 2 letras ou toque no microfone."
-                    ytBuscando -> "Procurando…"
                     else -> "Nada encontrado para “${q.trim()}”."
                 },
             )
         } else {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (appsAchados.isNotEmpty()) {
-                    item { Secao("Apps da TV") }
-                    items(appsAchados.size) { i ->
-                        val app = appsAchados[i]
-                        Cartao(onClick = { vm.abrirAppTv(app) }, index = i) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Capa(app.icon.orEmpty(), 44.dp, 44.dp, logo = true)
-                                Text(app.title, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1, modifier = Modifier.weight(1f))
-                                Text("Abrir", style = MaterialTheme.typography.labelMedium, color = TextoSuave)
-                            }
-                        }
-                    }
-                }
                 if (itens.isNotEmpty()) {
-                    item { Secao("Filmes, séries e canais") }
+                    item { Secao("No Saimo TV") }
                     items(itens.size) { i ->
                         val it = itens[i]
                         Cartao(onClick = { abrirItem(vm, it) }, index = i) { LinhaItem(it) }
-                    }
-                }
-                if (yt.isNotEmpty()) {
-                    item { Secao("YouTube") }
-                    items(yt.size) { i ->
-                        val v = yt[i]
-                        Cartao(onClick = { vm.playVideoOnTv(v.videoId); vm.closeVitrine() }, index = i) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Capa(v.thumb, 96.dp, 54.dp)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(v.title, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
-                                    Text(v.channel, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
-                                }
-                            }
-                        }
-                    }
-                } else if (ytBuscando) {
-                    item { Secao("YouTube — procurando…") }
-                }
-                if (ytChave.isBlank() && q.trim().length >= 2) {
-                    item {
-                        Text(
-                            "Para buscar vídeos, configure a chave do YouTube na tela do YouTube.",
-                            style = MaterialTheme.typography.bodySmall, color = TextoSuave,
-                        )
                     }
                 }
             }

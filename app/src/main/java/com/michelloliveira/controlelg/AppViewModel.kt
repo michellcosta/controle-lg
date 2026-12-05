@@ -303,7 +303,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             vitrineYt.value = emptyList()
             return
         }
-        if (completo) vitrineBuscarYoutube(q.trim())
         // sem Saimo não há catálogo para perguntar (e a espera pela ponte travaria a busca)
         if (!temSaimo()) {
             vitrineBusca.value = emptyList()
