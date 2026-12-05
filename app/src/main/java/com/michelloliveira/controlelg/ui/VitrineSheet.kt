@@ -40,6 +40,20 @@ import androidx.compose.ui.semantics.semantics
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
 import androidx.compose.material3.Icon
+import com.michelloliveira.controlelg.ProgramaTv
+import com.michelloliveira.controlelg.EpgCanal
+import com.michelloliveira.controlelg.CanalTv
+import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -489,23 +503,52 @@ internal fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
     }
 }
 
-/**
- * Ao vivo: os canais da TV por categoria para escolher aqui no celular.
- * A primeira opção, "No ar", mostra o que está passando agora nos principais canais.
- */
 @Composable
 private fun AbaAoVivo(vm: AppViewModel) {
     val canais by vm.vitrineCanais.collectAsState()
     val categorias by vm.vitrineCategorias.collectAsState()
     val carregando by vm.vitrineCarregando.collectAsState()
-    var cat by remember { mutableStateOf("Favoritos") }
     val favItens by vm.vitrineFavItens.collectAsState()
-    val favCanais = remember(favItens) { favItens.filter { it.tipo == "channel" } }
+    val epg by vm.vitrineEpg.collectAsState()
+    val guias by vm.vitrineGuia.collectAsState()
+    val programas by vm.vitrineProgramas.collectAsState()
+    val jogos by vm.vitrineJogos.collectAsState()
+    var cat by remember { mutableStateOf("Favoritos") }
     var filtro by remember { mutableStateOf("") }
-    val doGrupo = remember(canais, cat, filtro) {
-        val t = filtro.trim().lowercase()
-        canais.filter { (cat == "Todos" || it.categoria == cat) && (t.length < 2 || it.nome.lowercase().contains(t)) }
+    var abertos by remember { mutableStateOf(setOf<String>()) }
+    // relógio do cartão: a barra de progresso anda sem perguntar de novo à TV
+    var agoraMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        vm.vitrineCarregarJogos()
+        while (true) {
+            delay(20_000)
+            agoraMs = System.currentTimeMillis()
+        }
     }
+    val termo = filtro.trim().lowercase()
+    val lista = remember(canais, favItens, cat, termo) {
+        val base = if (cat == "Favoritos") favItens.filter { it.tipo == "channel" }.map { CanalTv(it.titulo, it.capa, it.categoria) }
+        else canais.filter { cat == "Todos" || it.categoria == cat }
+        if (termo.length < 2) base else base.filter { it.nome.lowercase().contains(termo) }
+    }
+    // canais com jogo rolando agora (agenda da aba Jogos)
+    val canaisComJogo = remember(jogos, agoraMs / 60_000) {
+        jogos.filter { aoVivoJogo(it, agoraMs) && it.canal.isNotBlank() }.map { chaveCanal(it.canal) }.toSet()
+    }
+    LaunchedEffect(termo) { vm.vitrineBuscarPrograma(termo) }
+
+    val estadoLista = rememberLazyListState()
+    // pede o EPG só do que aparece na tela (e um pouco além), em lotes
+    LaunchedEffect(lista, agoraMs / 60_000) {
+        snapshotFlow {
+            val v = estadoLista.layoutInfo.visibleItemsInfo
+            if (v.isEmpty()) 0..11 else (v.first().index)..(v.last().index + 6)
+        }.collect { faixa ->
+            val nomes = faixa.mapNotNull { lista.getOrNull(it)?.nome }
+            if (nomes.isNotEmpty()) vm.vitrineCarregarEpg(nomes)
+        }
+    }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { ChipVitrine("Favoritos", cat == "Favoritos") { cat = "Favoritos" } }
@@ -515,55 +558,163 @@ private fun AbaAoVivo(vm: AppViewModel) {
                 ChipVitrine(c.nome, cat == c.nome) { cat = c.nome }
             }
         }
-        if (cat == "Favoritos") {
-            if (favCanais.isEmpty()) {
-                Vazio("Nenhum canal favorito ainda. Favorite um canal no Saimo e ele aparece aqui.")
-            } else {
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(favCanais.size) { i ->
-                        val c = favCanais[i]
-                        Cartao(onClick = { vm.saimoAbrirCanal(c.titulo) }, index = i) {
+        TextField(
+            value = filtro,
+            onValueChange = { filtro = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Canal ou programa", color = TextoSuave) },
+            leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Superficie,
+                unfocusedContainerColor = Superficie,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                cursorColor = Color.White,
+                focusedTextColor = Texto,
+                unfocusedTextColor = Texto,
+            ),
+        )
+        if (lista.isEmpty() && programas.isEmpty()) {
+            Vazio(
+                when {
+                    termo.length >= 2 -> "Nenhum canal ou programa para “$filtro”."
+                    cat == "Favoritos" -> "Nenhum canal favorito ainda. Favorite um canal no Saimo e ele aparece aqui."
+                    canais.isEmpty() -> if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o Saimo na TV e tente de novo."
+                    else -> "Nenhum canal nesta categoria."
+                },
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), state = estadoLista, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(lista.size, key = { "canal-${cat}-${lista[it].nome}" }) { i ->
+                    val c = lista[i]
+                    CartaoCanal(
+                        canal = c,
+                        epg = epg[c.nome],
+                        agoraMs = agoraMs,
+                        aoVivoJogo = chaveCanal(c.nome) in canaisComJogo,
+                        mostrarCategoria = cat == "Todos",
+                        guia = guias[c.nome],
+                        aberto = c.nome in abertos,
+                        index = i,
+                        onAbrir = { vm.saimoAbrirCanal(c.nome) },
+                        onGuia = {
+                            abertos = if (c.nome in abertos) abertos - c.nome else abertos + c.nome
+                            if (c.nome in abertos) vm.vitrineCarregarGuia(c.nome)
+                        },
+                    )
+                }
+                if (programas.isNotEmpty()) {
+                    item(key = "programas") { Secao("Na programação") }
+                    items(programas.size, key = { "prog-${programas[it].canal}-${programas[it].ini}" }) { i ->
+                        val p = programas[i]
+                        Cartao(onClick = { vm.saimoAbrirCanal(p.canal) }, index = i) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Capa(c.capa, 48.dp, 48.dp, logo = true)
+                                Capa(p.logo, 44.dp, 44.dp, logo = true)
                                 Column(Modifier.weight(1f)) {
-                                    Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
-                                    if (c.categoria.isNotBlank()) Text(c.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                                    Text(p.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
+                                    val agoraNoAr = agoraMs in p.ini until p.fim
+                                    Text(
+                                        "${p.canal} · " + if (agoraNoAr) "no ar até ${horaCurta(p.fim)}" else "${horaCurta(p.ini)}–${horaCurta(p.fim)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (agoraNoAr) Mint else TextoSuave,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-        } else if (canais.isEmpty()) {
-            Vazio(if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o Saimo na TV e tente de novo.")
-        } else {
-            TextField(
-                value = filtro,
-                onValueChange = { filtro = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Filtrar canais", color = TextoSuave) },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Superficie,
-                    unfocusedContainerColor = Superficie,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    cursorColor = Color.White,
-                    focusedTextColor = Texto,
-                    unfocusedTextColor = Texto,
-                ),
-            )
-            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(doGrupo.size) { i ->
-                    val c = doGrupo[i]
-                    Cartao(onClick = { vm.saimoAbrirCanal(c.nome) }, index = i) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Capa(c.logo, 48.dp, 48.dp, logo = true)
-                            Column(Modifier.weight(1f)) {
-                                Text(c.nome, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
-                                if (cat == "Todos") Text(c.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+        }
+    }
+}
+
+private fun chaveCanal(nome: String) = nome.lowercase().filter { it.isLetterOrDigit() }
+
+private fun horaCurta(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
+/**
+ * Canal com o que passa agora (barra de progresso) e o que vem a seguir; a setinha abre o guia
+ * do canal, e o selo vermelho marca jogo ao vivo. Tocar no cartão põe o canal na TV.
+ */
+@Composable
+private fun CartaoCanal(
+    canal: CanalTv,
+    epg: EpgCanal?,
+    agoraMs: Long,
+    aoVivoJogo: Boolean,
+    mostrarCategoria: Boolean,
+    guia: List<ProgramaTv>?,
+    aberto: Boolean,
+    index: Int,
+    onAbrir: () -> Unit,
+    onGuia: () -> Unit,
+) {
+    // o programa que já acabou cede o lugar ao seguinte até a TV mandar o guia novo
+    val atual = when {
+        epg?.agora != null && agoraMs < epg.agora.fim -> epg.agora
+        epg?.seguinte != null && agoraMs in epg.seguinte.ini until epg.seguinte.fim -> epg.seguinte
+        else -> null
+    }
+    val proximo = if (atual != null && atual === epg?.agora) epg.seguinte else null
+    Cartao(onClick = onAbrir, index = index) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Capa(canal.logo, 48.dp, 48.dp, logo = true)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(canal.nome, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                        if (aoVivoJogo) {
+                            Text(
+                                "AO VIVO", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                                modifier = Modifier.background(Color(0xFFD62828), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (atual != null) {
+                        Text(atual.titulo, style = MaterialTheme.typography.bodyMedium, color = Texto, maxLines = 1)
+                    } else if (mostrarCategoria && canal.categoria.isNotBlank()) {
+                        Text(canal.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                    }
+                }
+                val giro by animateFloatAsState(if (aberto) 180f else 0f, tween(200, easing = EaseOut), label = "giroGuia")
+                CircleButton(sizeDp = 36.dp, onClick = onGuia) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown,
+                        contentDescription = if (aberto) "Fechar guia" else "Ver guia do canal",
+                        tint = Texto,
+                        modifier = Modifier.graphicsLayer { rotationZ = giro },
+                    )
+                }
+            }
+            if (atual != null) {
+                val p by animateFloatAsState(((agoraMs - atual.ini).toFloat() / (atual.fim - atual.ini).coerceAtLeast(1)).coerceIn(0f, 1f), tween(400, easing = EaseOut), label = "progCanal")
+                LinearProgressIndicator(
+                    progress = { p },
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
+                    color = Color.White,
+                    trackColor = Color(0x1AFFFFFF),
+                )
+                if (proximo != null) {
+                    Text("A seguir · ${horaCurta(proximo.ini)} ${proximo.titulo}", style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                }
+            }
+            AnimatedVisibility(
+                visible = aberto,
+                enter = expandVertically(tween(220, easing = EaseOut)) + fadeIn(tween(180, easing = EaseOut)),
+                exit = shrinkVertically(tween(150, easing = EaseOut)) + fadeOut(tween(120, easing = EaseOut)),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        guia == null -> Text("Carregando o guia…", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+                        guia.isEmpty() -> Text("Este canal não tem guia de programação.", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+                        else -> guia.forEach { g ->
+                            val noAr = agoraMs in g.ini until g.fim
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(horaCurta(g.ini), style = MaterialTheme.typography.labelMedium, color = if (noAr) Mint else TextoSuave, modifier = Modifier.width(44.dp))
+                                Text(g.titulo, style = MaterialTheme.typography.bodySmall, color = if (noAr) Texto else TextoSuave, maxLines = 2, modifier = Modifier.weight(1f))
                             }
                         }
                     }

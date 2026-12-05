@@ -394,6 +394,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- EPG da aba Ao vivo (Saimo 2.1.20+): agora/a seguir, guia do canal e busca de programa ----
+
+    val vitrineEpg = MutableStateFlow<Map<String, EpgCanal>>(emptyMap())
+    val vitrineGuia = MutableStateFlow<Map<String, List<ProgramaTv>>>(emptyMap())
+    val vitrineProgramas = MutableStateFlow<List<ProgramaCanal>>(emptyList())
+    private var epgJob: kotlinx.coroutines.Job? = null
+    private var programaJob: kotlinx.coroutines.Job? = null
+
+    private fun programaDe(o: JSONObject?) = o?.let {
+        ProgramaTv(it.optString("t"), it.optLong("ini"), it.optLong("fim"), it.optString("d"))
+    }
+
+    /** Pede à TV o que passa agora nos canais visíveis; só os que não têm EPG ou cujo programa já acabou. */
+    fun vitrineCarregarEpg(nomes: List<String>) {
+        val agora = System.currentTimeMillis()
+        val atual = vitrineEpg.value
+        val faltam = nomes.distinct().filter { n ->
+            val e = atual[n]
+            e == null || (if (e.agora == null && e.seguinte == null) e.validoAte else (e.agora?.fim ?: e.seguinte!!.ini)) <= agora
+        }.take(30)
+        if (faltam.isEmpty()) return
+        epgJob?.cancel()
+        epgJob = viewModelScope.launch {
+            val r = perguntar("epg", JSONObject().put("nomes", JSONArray(faltam))) ?: return@launch
+            val novo = atual.toMutableMap().also { it.putAll(vitrineEpg.value) }
+            // quem a TV não conhece fica marcado vazio, para não repetir o pedido a cada rolagem
+            faltam.forEach { n -> if (novo[n] == null) novo[n] = EpgCanal(null, null, System.currentTimeMillis() + 10 * 60_000L) }
+            r.optJSONArray("lista").mapObjs { o ->
+                novo[o.optString("canal")] = EpgCanal(programaDe(o.optJSONObject("agora")), programaDe(o.optJSONObject("seguinte")), 0L)
+            }
+            vitrineEpg.value = novo
+        }
+    }
+
+    fun vitrineCarregarGuia(nome: String) {
+        if (vitrineGuia.value.containsKey(nome)) return
+        viewModelScope.launch {
+            val r = perguntar("guia", JSONObject().put("nome", nome)) ?: return@launch
+            vitrineGuia.value = vitrineGuia.value + (nome to r.optJSONArray("lista").mapObjs { programaDe(it)!! })
+        }
+    }
+
+    fun vitrineBuscarPrograma(q: String) {
+        programaJob?.cancel()
+        if (q.trim().length < 3) {
+            vitrineProgramas.value = emptyList()
+            return
+        }
+        programaJob = viewModelScope.launch {
+            delay(450)
+            val r = perguntar("programa", JSONObject().put("q", q.trim())) ?: return@launch
+            vitrineProgramas.value = r.optJSONArray("lista").mapObjs {
+                ProgramaCanal(it.optString("canal"), it.optString("logo"), it.optString("categoria"), it.optString("t"), it.optLong("ini"), it.optLong("fim"))
+            }
+        }
+    }
+
     fun vitrineCarregarJogos() {
         viewModelScope.launch {
             val r = perguntar("jogos") ?: return@launch
@@ -1308,6 +1365,13 @@ data class ItemVitrine(
 )
 
 data class ItemEmAndamento(val item: ItemVitrine, val pos: Int, val dur: Int, val temporada: Int, val episodio: Int)
+
+data class ProgramaTv(val titulo: String, val ini: Long, val fim: Long, val desc: String = "")
+
+/** O que passa agora e o que vem a seguir num canal; [validoAte] só vale para "sem guia" (tenta de novo depois). */
+data class EpgCanal(val agora: ProgramaTv?, val seguinte: ProgramaTv?, val validoAte: Long = 0L)
+
+data class ProgramaCanal(val canal: String, val logo: String, val categoria: String, val titulo: String, val ini: Long, val fim: Long)
 
 data class CanalAgora(
     val canal: String,
