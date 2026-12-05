@@ -452,9 +452,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (webOSRelaunch + relaunch) — essencial para pausar/próximo canal.
         params.put("id", System.currentTimeMillis())
         // Com a ponte de pé o Saimo está aberto: manda direto, sem relançar.
-        if (params.optString("acao") != "ponte" &&
+        // O socket só pode ser escrito fora da thread principal: antes a escrita falhava em
+        // silêncio e toda ordem caía no relançamento do Saimo pela TV (lento, e o vídeo não voltava).
+        val enviou = params.optString("acao") != "ponte" && withContext(Dispatchers.IO) {
             ponte?.enviar(JSONObject().put("t", "ordem").put("ordem", params).toString()) == true
-        ) {
+        }
+        if (enviou) {
             saimoError.value = null
             voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
             return@launchTv

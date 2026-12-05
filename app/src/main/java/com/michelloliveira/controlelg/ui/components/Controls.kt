@@ -81,6 +81,25 @@ fun pressSpec(pressed: Boolean): androidx.compose.animation.core.AnimationSpec<F
     tween(if (pressed) 90 else 200, easing = EaseOut)
 
 /**
+ * Pressionado "para os olhos": um toque rápido solta em ~60 ms, antes de a animação de 90 ms
+ * chegar ao fim — o botão mal se mexia. Segura o estado por mais um instante depois de soltar.
+ */
+@Composable
+fun pressedVisivel(interactionSource: MutableInteractionSource): Boolean {
+    val pressed by interactionSource.collectIsPressedAsState()
+    var segurando by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            segurando = true
+        } else {
+            delay(90)
+            segurando = false
+        }
+    }
+    return pressed || segurando
+}
+
+/**
  * Feedback de pressão: o elemento encolhe quando pressionado e volta suave
  * — e dispara a vibração nativa de botão.
  */
@@ -91,7 +110,7 @@ fun Modifier.pressScale(
     hapticOnPress: Boolean = true,
 ): Modifier {
     if (hapticOnPress) pressHaptic(interactionSource)
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressed = pressedVisivel(interactionSource)
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = pressSpec(pressed),
@@ -118,7 +137,7 @@ fun PressGlow(
     maxAlpha: Float = PressGlowAlpha,
     shape: Shape = CircleShape,
 ) {
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressed = pressedVisivel(interactionSource)
     val alpha by animateFloatAsState(
         targetValue = if (pressed) maxAlpha else 0f,
         animationSpec = pressSpec(pressed),
