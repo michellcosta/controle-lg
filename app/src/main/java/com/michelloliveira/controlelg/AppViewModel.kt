@@ -210,6 +210,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val showVitrine = MutableStateFlow(false)
     val vitrineBusca = MutableStateFlow<List<ItemVitrine>>(emptyList())
+    /** Texto da busca fica aqui para sobreviver à ida e volta da ficha do título. */
+    val vitrineTexto = MutableStateFlow("")
     val vitrineAgora = MutableStateFlow<List<CanalAgora>>(emptyList())
     val vitrineJogos = MutableStateFlow<List<JogoHoje>>(emptyList())
     val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
@@ -226,6 +228,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeVitrine() {
         showVitrine.value = false
+        vitrineFecharDetalhe()
     }
 
     private suspend fun perguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
@@ -326,6 +329,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    // ---- Detalhe do título no celular (Saimo 2.1.9+): sinopse, temporadas e episódios ----
+
+    val vitrineDetalhe = MutableStateFlow<DetalheTv?>(null)
+    val vitrineDetalheCarregando = MutableStateFlow(false)
+    private var detalheJob: kotlinx.coroutines.Job? = null
+
+    /** Abre a ficha do filme/série aqui no celular; os episódios chegam da TV logo depois. */
+    fun vitrineAbrirDetalhe(item: ItemVitrine) {
+        detalheJob?.cancel()
+        // já mostra o que a busca trouxe; a TV completa (sinopse inteira, episódios)
+        vitrineDetalhe.value = DetalheTv(
+            titulo = item.titulo,
+            tipo = item.tipo,
+            ano = item.ano,
+            capa = item.capa,
+            sinopse = item.sinopse,
+        )
+        vitrineDetalheCarregando.value = true
+        detalheJob = viewModelScope.launch {
+            try {
+                val r = perguntar(
+                    "detalhe",
+                    JSONObject().put("titulo", item.titulo).put("tipo", item.tipo).put("capa", item.capa),
+                ) ?: return@launch
+                if (vitrineDetalhe.value?.titulo != item.titulo) return@launch
+                vitrineDetalhe.value = DetalheTv(
+                    titulo = r.optString("titulo").ifBlank { item.titulo },
+                    tipo = r.optString("tipo").ifBlank { item.tipo },
+                    ano = r.optInt("ano").takeIf { it > 0 } ?: item.ano,
+                    capa = r.optString("capa").ifBlank { item.capa },
+                    sinopse = r.optString("sinopse").ifBlank { item.sinopse },
+                    generos = r.optString("generos"),
+                    nota = r.optDouble("nota", 0.0),
+                    classificacao = r.optString("classificacao"),
+                    audios = r.optJSONArray("audios")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+                    fontes = r.optInt("fontes"),
+                    episodios = r.optJSONArray("episodios").mapObjs {
+                        EpisodioTv(
+                            i = it.optInt("i"),
+                            temporada = it.optInt("temporada"),
+                            numero = it.optInt("numero"),
+                            titulo = it.optString("titulo"),
+                        )
+                    },
+                    carregado = true,
+                )
+            } finally {
+                vitrineDetalheCarregando.value = false
+            }
+        }
+    }
+
+    fun vitrineFecharDetalhe() {
+        detalheJob?.cancel()
+        vitrineDetalhe.value = null
+        vitrineDetalheCarregando.value = false
+    }
+
+    /** Põe para tocar na TV: filme, ou o episódio escolhido (indice = posição na lista da TV). */
+    fun saimoAssistir(d: DetalheTv, indice: Int? = null, audio: String? = null) {
+        saimoOrdem("assistir", "\"${d.titulo}\" na TV") {
+            put("titulo", d.titulo)
+            put("tipo", d.tipo)
+            if (indice != null) put("indice", indice)
+            if (audio != null) put("audio", audio)
+        }
+        // os controles de episódio/áudio/legenda ficam no sheet do Saimo
+        showVitrine.value = false
+        vitrineFecharDetalhe()
+        showSaimoSheet.value = true
     }
 
     override fun onCleared() {
@@ -1079,6 +1154,20 @@ data class JogoHoje(
     val inicio: Long,
 )
 
+data class DetalheTv(
+    val titulo: String,
+    val tipo: String,
+    val ano: Int = 0,
+    val capa: String = "",
+    val sinopse: String = "",
+    val generos: String = "",
+    val nota: Double = 0.0,
+    val classificacao: String = "",
+    val audios: List<String> = emptyList(),
+    val fontes: Int = 0,
+    val episodios: List<EpisodioTv> = emptyList(),
+    val carregado: Boolean = false,
+)
 data class EpisodioTv(val i: Int, val temporada: Int, val numero: Int, val titulo: String)
 data class EpisodiosTv(val serie: String, val atual: Int, val lista: List<EpisodioTv>)
 data class FonteTv(val i: Int, val rotulo: String, val ativa: Boolean)

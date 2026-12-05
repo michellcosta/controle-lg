@@ -77,6 +77,15 @@ fun VitrineContent(vm: AppViewModel) {
     var aba by remember { mutableIntStateOf(0) }
     val abas = listOf("Buscar", "Agora", "Jogos", "Lista")
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
+    val detalhe by vm.vitrineDetalhe.collectAsState()
+
+    // ficha aberta: ocupa o lugar das abas (as abas voltam ao tocar em Voltar)
+    detalhe?.let { d ->
+        Column(Modifier.fillMaxWidth().height(altura).padding(horizontal = 20.dp)) {
+            DetalheContent(vm, d)
+        }
+        return
+    }
 
     // carrega ao entrar na aba (e quando a ponte sobe)
     LaunchedEffect(aba) {
@@ -182,7 +191,7 @@ private fun Cartao(
 }
 
 @Composable
-private fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boolean = false) {
+internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boolean = false) {
     Box(
         Modifier
             .size(largura, altura)
@@ -204,11 +213,11 @@ private fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boo
 @Composable
 private fun AbaBusca(vm: AppViewModel) {
     val itens by vm.vitrineBusca.collectAsState()
-    var q by remember { mutableStateOf("") }
+    val q by vm.vitrineTexto.collectAsState()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextField(
             value = q,
-            onValueChange = { q = it; vm.vitrineBuscar(it) },
+            onValueChange = { vm.vitrineTexto.value = it; vm.vitrineBuscar(it) },
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text("Filme, série ou canal", color = TextoSuave) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
@@ -239,9 +248,10 @@ private fun AbaBusca(vm: AppViewModel) {
     }
 }
 
+/** Canal liga direto na TV; filme e série abrem a ficha aqui no celular (episódios, versão). */
 private fun abrirItem(vm: AppViewModel, it: ItemVitrine) {
     if (it.tipo == "channel") vm.saimoAbrirCanal(it.titulo)
-    else vm.saimoAbrirTitulo(it.titulo, it.tipo)
+    else vm.vitrineAbrirDetalhe(it)
 }
 
 @Composable
@@ -366,7 +376,7 @@ private fun AbaLista(vm: AppViewModel) {
             item { Text("Favoritos", style = MaterialTheme.typography.labelMedium, color = TextoSuave, modifier = Modifier.padding(top = 6.dp)) }
             items(favoritos.size) { i ->
                 val nome = favoritos[i]
-                Cartao(onClick = { vm.saimoAbrirTitulo(nome, "series") }, index = i + 1) {
+                Cartao(onClick = { vm.vitrineAbrirDetalhe(ItemVitrine(nome, "series", 0, "", "", "")) }, index = i + 1) {
                     Text(nome, style = MaterialTheme.typography.bodyLarge, color = Texto, maxLines = 2, modifier = Modifier.padding(vertical = 4.dp))
                 }
             }
