@@ -1,6 +1,13 @@
 package com.michelloliveira.controlelg.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -75,6 +82,10 @@ fun VitrineContent(vm: AppViewModel) {
     val carregando by vm.vitrineCarregando.collectAsState()
     val msg by vm.vitrineMsg.collectAsState()
     var aba by remember { mutableIntStateOf(0) }
+    val apps by vm.apps.collectAsState()
+    val fg by vm.tv.foregroundApp.collectAsState()
+    // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
+    val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
     val abas = listOf("Buscar", "Agora", "Jogos", "Lista")
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val detalhe by vm.vitrineDetalhe.collectAsState()
@@ -100,8 +111,8 @@ fun VitrineContent(vm: AppViewModel) {
         Modifier.fillMaxWidth().height(altura).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Catálogo", style = MaterialTheme.typography.titleLarge, color = Texto)
-        Abas(abas, aba) { aba = it }
+        Text(if (temSaimo) "Catálogo" else "Buscar", style = MaterialTheme.typography.titleLarge, color = Texto)
+        if (temSaimo) Abas(abas, aba) { aba = it }
         // faixa fixa de 3dp: o conteúdo não pula quando o carregamento liga/desliga
         Box(Modifier.fillMaxWidth().height(3.dp)) {
             if (carregando) LinearProgressIndicator(
@@ -111,13 +122,13 @@ fun VitrineContent(vm: AppViewModel) {
             )
         }
         val aviso = when {
-            !ligada -> "Conectando ao Saimo… abra o Saimo na TV se não aparecer."
+            temSaimo && !ligada -> "Conectando ao Saimo… abra o Saimo na TV se não aparecer."
             else -> msg
         }
         if (aviso != null) Text(aviso, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
         Box(Modifier.fillMaxSize()) {
-            when (aba) {
-                0 -> AbaBusca(vm)
+            when (if (temSaimo) aba else 0) {
+                0 -> AbaBusca(vm, temSaimo)
                 1 -> AbaAgora(vm)
                 2 -> AbaJogos(vm)
                 else -> AbaLista(vm)
@@ -210,17 +221,60 @@ internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Bo
     }
 }
 
+/**
+ * Busca universal: filmes, séries e canais do Saimo (se instalado), vídeos do YouTube
+ * (se a chave estiver configurada) e apps da TV. O microfone fala ou digita pela pessoa.
+ */
 @Composable
-private fun AbaBusca(vm: AppViewModel) {
+private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
     val itens by vm.vitrineBusca.collectAsState()
     val q by vm.vitrineTexto.collectAsState()
+    val yt by vm.vitrineYt.collectAsState()
+    val ytBuscando by vm.vitrineYtBuscando.collectAsState()
+    val ytChave by vm.ytApiKey.collectAsState()
+    val apps by vm.apps.collectAsState()
+    val escutar by vm.vitrineEscutar.collectAsState()
+    val termo = q.trim().lowercase()
+    val appsAchados = remember(apps, termo) {
+        if (termo.length < 2) emptyList() else apps.filter { it.title.lowercase().contains(termo) }.take(4)
+    }
+
+    val fala = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val dito = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!dito.isNullOrBlank()) vm.handleVoiceCommand(dito)
+    }
+    val ouvir = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que procurar ou “abrir Netflix”")
+        }
+        try {
+            fala.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            vm.vitrineMsg.value = "Nenhum serviço de voz instalado neste celular"
+        }
+    }
+    // botão de voz da tela principal: abre aqui já ouvindo
+    LaunchedEffect(escutar) {
+        if (escutar) {
+            vm.vitrineEscutar.value = false
+            ouvir()
+        }
+    }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextField(
             value = q,
             onValueChange = { vm.vitrineTexto.value = it; vm.vitrineBuscar(it) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Filme, série ou canal", color = TextoSuave) },
+            placeholder = { Text(if (temSaimo) "Filme, série, canal, vídeo ou app" else "Vídeo do YouTube ou app da TV", color = TextoSuave) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
+            trailingIcon = {
+                IconButton(onClick = { ouvir() }) {
+                    Icon(Icons.Filled.Mic, contentDescription = "Buscar falando", tint = Texto)
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             colors = TextFieldDefaults.colors(
@@ -233,19 +287,73 @@ private fun AbaBusca(vm: AppViewModel) {
                 unfocusedTextColor = Texto,
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.vitrineBuscar(q) }),
+            // confirmar no teclado também procura vídeos (digitando só procura no catálogo: poupa a cota do YouTube)
+            keyboardActions = KeyboardActions(onSearch = { vm.vitrineBuscar(q, completo = true) }),
         )
-        if (itens.isEmpty()) {
-            Vazio(if (q.trim().length < 2) "Digite pelo menos 2 letras." else "Nada encontrado para “${q.trim()}”.")
+        val semNada = itens.isEmpty() && yt.isEmpty() && appsAchados.isEmpty()
+        if (semNada) {
+            Vazio(
+                when {
+                    q.trim().length < 2 -> "Digite pelo menos 2 letras ou toque no microfone."
+                    ytBuscando -> "Procurando…"
+                    else -> "Nada encontrado para “${q.trim()}”."
+                },
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(itens.size) { i ->
-                    val it = itens[i]
-                    Cartao(onClick = { abrirItem(vm, it) }, index = i) { LinhaItem(it) }
+                if (appsAchados.isNotEmpty()) {
+                    item { Secao("Apps da TV") }
+                    items(appsAchados.size) { i ->
+                        val app = appsAchados[i]
+                        Cartao(onClick = { vm.abrirAppTv(app) }, index = i) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Capa(app.icon.orEmpty(), 44.dp, 44.dp, logo = true)
+                                Text(app.title, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text("Abrir", style = MaterialTheme.typography.labelMedium, color = TextoSuave)
+                            }
+                        }
+                    }
+                }
+                if (itens.isNotEmpty()) {
+                    item { Secao("Filmes, séries e canais") }
+                    items(itens.size) { i ->
+                        val it = itens[i]
+                        Cartao(onClick = { abrirItem(vm, it) }, index = i) { LinhaItem(it) }
+                    }
+                }
+                if (yt.isNotEmpty()) {
+                    item { Secao("YouTube") }
+                    items(yt.size) { i ->
+                        val v = yt[i]
+                        Cartao(onClick = { vm.playVideoOnTv(v.videoId); vm.closeVitrine() }, index = i) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Capa(v.thumb, 96.dp, 54.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(v.title, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
+                                    Text(v.channel, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                } else if (ytBuscando) {
+                    item { Secao("YouTube — procurando…") }
+                }
+                if (ytChave.isBlank() && q.trim().length >= 2) {
+                    item {
+                        Text(
+                            "Para buscar vídeos, configure a chave do YouTube na tela do YouTube.",
+                            style = MaterialTheme.typography.bodySmall, color = TextoSuave,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Secao(texto: String) {
+    Text(texto, style = MaterialTheme.typography.labelMedium, color = TextoSuave, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** Canal liga direto na TV; filme e série abrem a ficha aqui no celular (episódios, versão). */

@@ -162,20 +162,9 @@ fun RemoteScreen(vm: AppViewModel) {
     val volume by vm.tv.volume.collectAsState()
     val magicMode by vm.magicMode.collectAsState()
     val hintsDone by vm.touchpadHintsDone.collectAsState()
-    val ytResults by vm.ytResults.collectAsState()
     val voiceStatus by vm.voiceStatus.collectAsState()
     val featuredIds by vm.featuredIds.collectAsState()
     val pillsHintDone by vm.pillsHintDone.collectAsState()
-
-    // voz da home: roteia para YouTube / Saimo / abrir apps
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val spoken = res.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-        if (!spoken.isNullOrBlank()) vm.handleVoiceCommand(spoken)
-    }
 
     var volumeSheet by remember { mutableStateOf(false) }
     var confirmPowerOff by remember { mutableStateOf(false) }
@@ -321,25 +310,8 @@ fun RemoteScreen(vm: AppViewModel) {
                     modifier = Modifier.size(midCircle * 0.42f),
                 )
             }
-            CircleButton(midCircle, onClick = {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                    )
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                    putExtra(
-                        RecognizerIntent.EXTRA_PROMPT,
-                        "Ex.: “patrulha canina no saimo” ou “notícias do flamengo no youtube”",
-                    )
-                }
-                try {
-                    speechLauncher.launch(intent)
-                } catch (_: ActivityNotFoundException) {
-                    // celular sem app de reconhecimento de voz (crashava aqui)
-                    vm.voiceStatus.value = "Nenhum serviço de voz instalado neste celular"
-                }
-            }) {
+            // abre a busca universal já ouvindo; os resultados aparecem lá, não na home
+            CircleButton(midCircle, onClick = { vm.openVitrine(escutar = true) }) {
                 Icon(
                     Icons.Filled.Mic,
                     contentDescription = "Buscar falando",
@@ -618,62 +590,7 @@ fun RemoteScreen(vm: AppViewModel) {
 
         Spacer(Modifier.height(14.dp))
 
-        // voz e resultados permanecem disponíveis no overlay do YouTube (▶)
-        if (ytResults.isNotEmpty()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Resultados no YouTube",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { vm.ytResults.value = emptyList() }) {
-                    Text("limpar")
-                }
-            }
-            ytResults.forEach { r ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            view.hapticTap()
-                            vm.playVideoOnTv(r.videoId)
-                        }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = r.thumb,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(width = 104.dp, height = 58.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            r.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            r.channel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF9AA3AE),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
+        // busca e voz vivem na folha de busca (microfone) e no overlay do YouTube (▶)
         Spacer(Modifier.height(10.dp))
 
         Spacer(Modifier.height(16.dp))

@@ -220,10 +220,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineMsg = MutableStateFlow<String?>(null)
     private var buscaJob: kotlinx.coroutines.Job? = null
 
-    fun openVitrine() {
-        conectarPonte()
+    /** Resultados de vídeo do YouTube na busca universal (separados dos da tela do YouTube). */
+    val vitrineYt = MutableStateFlow<List<YtResult>>(emptyList())
+    val vitrineYtBuscando = MutableStateFlow(false)
+    /** Pedido para a aba Buscar ligar o microfone assim que abrir (botão de voz da home). */
+    val vitrineEscutar = MutableStateFlow(false)
+    private var ytJob: kotlinx.coroutines.Job? = null
+
+    /** O Saimo está instalado na TV (ou já conectado)? Sem ele a busca só tem YouTube e apps. */
+    fun temSaimo(): Boolean =
+        apps.value.any { it.id == saimoAppId } || tv.foregroundApp.value == saimoAppId || ponteConectada.value
+
+    fun openVitrine(escutar: Boolean = false) {
+        if (temSaimo()) conectarPonte()
         showVitrine.value = true
         vitrineMsg.value = null
+        vitrineEscutar.value = escutar
+    }
+
+    /** Abre a busca universal já com o texto e roda tudo (Saimo, YouTube e apps). */
+    fun abrirBuscaUniversal(texto: String) {
+        vitrineTexto.value = texto
+        openVitrine()
+        vitrineBuscar(texto, completo = true)
+    }
+
+    fun abrirAppTv(app: TvApp) {
+        launchTv { tv.launchApp(app.id) }
+        closeVitrine()
     }
 
     fun closeVitrine() {
@@ -258,14 +282,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Busca com espera de 400 ms: só pergunta quando a pessoa para de digitar. */
-    fun vitrineBuscar(q: String) {
+    fun vitrineBuscar(q: String, completo: Boolean = false) {
         buscaJob?.cancel()
         if (q.trim().length < 2) {
+            vitrineBusca.value = emptyList()
+            vitrineYt.value = emptyList()
+            return
+        }
+        if (completo) vitrineBuscarYoutube(q.trim())
+        // sem Saimo não há catálogo para perguntar (e a espera pela ponte travaria a busca)
+        if (!temSaimo()) {
             vitrineBusca.value = emptyList()
             return
         }
         buscaJob = viewModelScope.launch {
-            delay(400)
+            delay(if (completo) 0 else 400)
             val r = perguntar("busca", JSONObject().put("q", q.trim()))
             vitrineBusca.value = r?.optJSONArray("lista").mapObjs {
                 ItemVitrine(
@@ -770,30 +801,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ytSearching.value = true
             ytError.value = null
             try {
-                val url =
-                    "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50" +
-                        "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
-                val req = okhttp3.Request.Builder().url(url).build()
-                withContext(Dispatchers.IO) {
-                    TvNetwork.internet.newCall(req).execute().use { resp ->
-                        val body = resp.body?.string() ?: ""
-                        if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
-                        val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
-                        val out = ArrayList<YtResult>()
-                        for (i in 0 until items.length()) {
-                            val item = items.optJSONObject(i) ?: continue
-                            val id = item.optJSONObject("id")?.optString("videoId") ?: continue
-                            val sn = item.optJSONObject("snippet") ?: continue
-                            val title = sn.optString("title").ifEmpty { "sem título" }
-                            val channel = sn.optString("channelTitle").ifEmpty { "" }
-                            val thumb = sn.optJSONObject("thumbnails")
-                                ?.optJSONObject("medium")?.optString("url")
-                                ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
-                            out.add(YtResult(id, title, channel, thumb))
-                        }
-                        ytResults.value = out
-                    }
-                }
+                ytResults.value = consultarYouTube(query, key, 50)
             } catch (e: Exception) {
                 ytError.value = "Busca falhou: ${e.message}"
             } finally {
@@ -802,11 +810,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun consultarYouTube(query: String, key: String, max: Int): List<YtResult> {
+        val url =
+            "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=$max" +
+                "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
+        val req = okhttp3.Request.Builder().url(url).build()
+        return withContext(Dispatchers.IO) {
+            TvNetwork.internet.newCall(req).execute().use { resp ->
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
+                val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
+                val out = ArrayList<YtResult>()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val id = item.optJSONObject("id")?.optString("videoId") ?: continue
+                    val sn = item.optJSONObject("snippet") ?: continue
+                    val title = sn.optString("title").ifEmpty { "sem título" }
+                    val channel = sn.optString("channelTitle").ifEmpty { "" }
+                    val thumb = sn.optJSONObject("thumbnails")
+                        ?.optJSONObject("medium")?.optString("url")
+                        ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+                    out.add(YtResult(id, title, channel, thumb))
+                }
+                out
+            }
+        }
+    }
+
+    /** YouTube na busca universal: só quando a pessoa fala ou confirma (cada busca gasta cota da API). */
+    private fun vitrineBuscarYoutube(q: String) {
+        val key = ytApiKey.value.trim()
+        if (key.isEmpty()) {
+            vitrineYt.value = emptyList()
+            return
+        }
+        ytJob?.cancel()
+        ytJob = viewModelScope.launch {
+            vitrineYtBuscando.value = true
+            try {
+                vitrineYt.value = consultarYouTube(q, key, 8)
+            } catch (_: Exception) {
+                vitrineYt.value = emptyList()
+            } finally {
+                vitrineYtBuscando.value = false
+            }
+        }
+    }
+
     // --------------------------------------------- assistente de voz na home
 
     /**
      * Interpreta a fala da tela principal:
-     * - "…no youtube" → busca os resultados (aparecem na home)
+     * - "…no youtube" → busca universal (resultados na folha de busca, não na home)
      * - "abrir X" / "…no/na X" → abre o app correspondente na TV
      * - qualquer outra fala → busca no YouTube por padrão
      */
@@ -820,8 +875,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val idxYt = low.lastIndexOf("no youtube")
         if (idxYt >= 0) {
             val query = s.substring(0, idxYt).trim().ifEmpty { s }
-            voiceStatus.value = "Buscando no YouTube: \"$query\""
-            searchYouTube(query)
+            voiceStatus.value = "Buscando \"$query\""
+            abrirBuscaUniversal(query)
             return
         }
 
@@ -841,14 +896,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 rest0.startsWith("canal ") -> {
                     voiceStatus.value = "Canal \"$rest\" no Saimo"
                     saimoAbrirCanal(rest)
+                    closeVitrine()
                 }
                 rest.isEmpty() || rest == "saimo" -> {
                     voiceStatus.value = "Abrindo Saimo TV na TV"
                     abrirSaimo()
+                    closeVitrine()
                 }
                 else -> {
-                    voiceStatus.value = "Buscando \"$rest\" no Saimo"
-                    saimoBuscar(rest)
+                    voiceStatus.value = "Buscando \"$rest\""
+                    abrirBuscaUniversal(rest)
                 }
             }
             return
@@ -860,11 +917,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val alvo = findAppByName(nome)
             if (alvo != null) {
                 voiceStatus.value = "Abrindo ${alvo.title} na TV…"
-                launchTv { tv.launchApp(alvo.id) }
+                abrirAppTv(alvo)
                 return
             }
-            voiceStatus.value = "Não encontrei o app \"$nome\" na TV — buscando no YouTube"
-            searchYouTube(nome)
+            voiceStatus.value = "Não encontrei o app \"$nome\" na TV — buscando"
+            abrirBuscaUniversal(nome)
             return
         }
 
@@ -872,13 +929,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val alvo = findAppByMarker(low)
         if (alvo != null) {
             voiceStatus.value = "Abrindo ${alvo.title} na TV…"
-            launchTv { tv.launchApp(alvo.id) }
+            abrirAppTv(alvo)
             return
         }
 
-        // 4) padrão: busca no Saimo — o microfone da home é o controle do Saimo
-        voiceStatus.value = "Buscando \"$s\" no Saimo…"
-        saimoBuscar(s)
+        // 4) padrão: busca universal no celular (Saimo se houver, YouTube e apps da TV)
+        voiceStatus.value = "Buscando \"$s\""
+        abrirBuscaUniversal(s)
     }
 
     private fun findAppByName(nome: String): TvApp? {
