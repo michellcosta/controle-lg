@@ -187,7 +187,7 @@ private fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boo
         Modifier
             .size(largura, altura)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (logo) Color(0xFFE9EDF3) else Color(0xFF1C2330)),
+            .background(Color(0xFF1C2330)),
     ) {
         if (url.isNotBlank()) {
             // pôster preenche (Crop); logo de canal aparece inteiro (Fit) com respiro, nunca cortado
