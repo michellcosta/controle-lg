@@ -190,9 +190,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val id = proximoReq.getAndIncrement()
         val espera = CompletableDeferred<JSONObject>()
         respostas[id] = espera
-        val ok = srv.enviar(
-            JSONObject().put("t", "req").put("id", id).put("q", q).put("args", args).toString(),
-        )
+        // Socket não pode ser escrito na thread principal (NetworkOnMainThreadException).
+        val ok = withContext(Dispatchers.IO) {
+            srv.enviar(
+                JSONObject().put("t", "req").put("id", id).put("q", q).put("args", args).toString(),
+            )
+        }
         if (!ok) {
             respostas.remove(id)
             return null
