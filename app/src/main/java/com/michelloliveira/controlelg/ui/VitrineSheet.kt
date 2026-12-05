@@ -906,13 +906,20 @@ private fun AbaLista(vm: AppViewModel) {
             }
         }
         if (favItens.isNotEmpty()) {
-            // organizados por categoria (canais, filmes e séries trazem a sua; sem ela, o tipo)
+            // organizados como na TV: Canais, Filmes, Séries, Animes, Doramas, Novelas, Kids, Novelinhas
+            val ordem = listOf("canais", "filmes", "series", "animes", "doramas", "novelas", "kids", "novelinhas")
+            val nomes = mapOf(
+                "canais" to "Canais", "filmes" to "Filmes", "series" to "Séries", "animes" to "Animes",
+                "doramas" to "Doramas", "novelas" to "Novelas", "kids" to "Kids", "novelinhas" to "Novelinhas",
+            )
             val grupos = favItens.groupBy { f ->
-                f.categoria.ifBlank { when (f.tipo) { "movie" -> "Filmes"; "series" -> "Séries"; else -> "Canais" } }
-            }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
-            grupos.forEach { (categoria, itens) ->
-                item(key = "cat-$categoria") { Secao(categoria) }
-                items(itens.size, key = { "fav-$categoria-${itens[it].titulo}" }) { i ->
+                f.secao.ifBlank { when (f.tipo) { "channel" -> "canais"; "movie" -> "filmes"; else -> "series" } }
+            }
+            ordem.forEach { chave ->
+                val itens = grupos[chave].orEmpty()
+                if (itens.isEmpty()) return@forEach
+                item(key = "cat-$chave") { Secao(nomes.getValue(chave)) }
+                items(itens.size, key = { "fav-$chave-${itens[it].titulo}" }) { i ->
                     val it = itens[i]
                     Cartao(onClick = { abrirItem(vm, it) }, index = i + 1) { LinhaItem(it) }
                 }

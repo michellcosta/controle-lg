@@ -350,6 +350,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         capa = it.optString("capa"),
         sinopse = it.optString("sinopse"),
         categoria = it.optString("categoria"),
+        secao = it.optString("secao"),
     )
 
     /** Aba Início: o que está em alta, lançamentos e gêneros — as mesmas fileiras da TV. */
@@ -1303,6 +1304,8 @@ data class ItemVitrine(
     val capa: String,
     val sinopse: String,
     val categoria: String,
+    /** canais, filmes, series, animes, doramas, novelas, kids (Saimo 2.1.19+); vazio na TV antiga. */
+    val secao: String = "",
 )
 
 data class ItemEmAndamento(val item: ItemVitrine, val pos: Int, val dur: Int, val temporada: Int, val episodio: Int)
