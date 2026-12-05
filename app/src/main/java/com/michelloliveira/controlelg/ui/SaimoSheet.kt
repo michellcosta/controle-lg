@@ -66,6 +66,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -120,6 +126,29 @@ private val Tabular = TextStyle(fontFeatureSettings = "tnum")
  */
 @Composable
 fun SaimoSheetContent(vm: AppViewModel) {
+    val aba by vm.vitrineAba.collectAsState()
+    val detalhe by vm.vitrineDetalhe.collectAsState()
+    val temSaimo = rememberTemSaimo(vm)
+    // um card só: a home do card e as telas (buscar, ao vivo, jogos, lista, ficha) trocam aqui dentro
+    val tela = when {
+        detalhe != null -> 100
+        !temSaimo -> 1
+        else -> aba
+    }
+    AnimatedContent(
+        targetState = tela,
+        transitionSpec = {
+            (fadeIn(tween(180, delayMillis = 60, easing = EaseOut)) togetherWith fadeOut(tween(110, easing = EaseOut)))
+                .using(SizeTransform(clip = true) { _, _ -> tween(220, easing = EaseOut) })
+        },
+        label = "telaCard",
+    ) { t ->
+        if (t == 0) SaimoHome(vm) else VitrineContent(vm)
+    }
+}
+
+@Composable
+private fun SaimoHome(vm: AppViewModel) {
     val ligada by vm.ponteConectada.collectAsState()
     val estado by vm.saimoEstado.collectAsState()
     val erro by vm.saimoError.collectAsState()
@@ -175,7 +204,7 @@ fun SaimoSheetContent(vm: AppViewModel) {
         // Busca logo abaixo do "Ir para"; abre direto na aba Buscar do catálogo
         StaggerIn(4) {
             PillButton(
-                onClick = { vm.closeSaimoSheet(); vm.abrirCatalogoNaAba(1) },
+                onClick = { vm.abrirCatalogoNaAba(1) },
                 modifier = Modifier.fillMaxWidth(),
                 heightDp = 56.dp,
             ) {
@@ -202,8 +231,6 @@ fun SaimoSheetContent(vm: AppViewModel) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(fila.itens) { item ->
                                     PosterCard(item) {
-                                        vm.closeSaimoSheet()
-                                        vm.openVitrine()
                                         vm.vitrineAbrirDetalhe(item)
                                     }
                                 }
@@ -701,7 +728,7 @@ private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
     }
     when {
         d.secao == "continuar" -> saimoContinuar()
-        aba >= 0 -> { closeSaimoSheet(); abrirCatalogoNaAba(aba) }
+        aba >= 0 -> abrirCatalogoNaAba(aba)
         else -> saimoAbrirSecao(d.secao, d.rotulo)
     }
 }

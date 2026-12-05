@@ -132,6 +132,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openSaimoSheet() {
         saimoError.value = null
+        vitrineAba.value = 0 // sempre começa na home do card
+        vitrineFecharDetalhe()
         showSaimoSheet.value = true
         conectarPonte()
     }
@@ -220,7 +222,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
     val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
     val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
-    /** Aba aberta no Catálogo: 0 Início, 1 Buscar, 2 Agora, 3 Jogos, 4 Lista. */
+    /** Tela aberta dentro do card do Saimo: 0 home do card, 1 Buscar, 2 Ao vivo, 3 Jogos, 4 Lista. */
     val vitrineAba = MutableStateFlow(0)
     val vitrineCarregando = MutableStateFlow(false)
     val vitrineMsg = MutableStateFlow<String?>(null)
@@ -239,7 +241,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openVitrine(escutar: Boolean = false) {
         if (temSaimo()) conectarPonte()
-        showVitrine.value = true
+        // não existe mais um card de Catálogo: tudo abre dentro do card do Saimo
+        saimoError.value = null
+        showSaimoSheet.value = true
         vitrineMsg.value = null
         vitrineEscutar.value = escutar
         if (escutar) vitrineAba.value = 1 // falar abre direto na busca
@@ -259,7 +263,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeVitrine() {
-        showVitrine.value = false
+        showSaimoSheet.value = false
         vitrineFecharDetalhe()
     }
 
@@ -497,9 +501,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (indice != null) put("indice", indice)
             if (audio != null) put("audio", audio)
         }
-        // os controles de episódio/áudio/legenda ficam no sheet do Saimo
-        showVitrine.value = false
+        // os controles de episódio/áudio/legenda ficam na home do card do Saimo
         vitrineFecharDetalhe()
+        vitrineAba.value = 0
         showSaimoSheet.value = true
     }
 
@@ -513,6 +517,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSaimoSheet() {
         showSaimoSheet.value = false
+        vitrineFecharDetalhe()
     }
 
     /** Executa uma ordem no Saimo; avisa na home E no sheet se o app não estiver instalado */

@@ -33,6 +33,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.michelloliveira.controlelg.ui.components.CircleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +84,15 @@ private val Superficie = Color(0xFF141922)
  * Catálogo do Saimo no celular: buscar, o que passa agora, jogos e minha lista.
  * Os dados vêm do Saimo pela ponte; um toque manda a TV abrir.
  */
+/** O Saimo está instalado/conectado na TV? Sem ele o card só tem a busca (YouTube e apps). */
+@Composable
+internal fun rememberTemSaimo(vm: AppViewModel): Boolean {
+    val ligada by vm.ponteConectada.collectAsState()
+    val apps by vm.apps.collectAsState()
+    val fg by vm.tv.foregroundApp.collectAsState()
+    return ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
+}
+
 @Composable
 fun VitrineContent(vm: AppViewModel) {
     val ligada by vm.ponteConectada.collectAsState()
@@ -116,7 +129,20 @@ fun VitrineContent(vm: AppViewModel) {
         Modifier.fillMaxWidth().height(altura).semPuxarSheet().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(if (temSaimo) "Catálogo" else "Buscar", style = MaterialTheme.typography.titleLarge, color = Texto)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (temSaimo) {
+                // volta para a home do mesmo card
+                Box(Modifier.semantics { contentDescription = "Voltar" }) {
+                    CircleButton(sizeDp = 44.dp, onClick = { vm.vitrineAba.value = 0 }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Texto, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+            Text(
+                if (temSaimo) abas.getOrElse((aba - 1).coerceAtLeast(0)) { "Catálogo" } else "Buscar",
+                style = MaterialTheme.typography.titleLarge, color = Texto,
+            )
+        }
         if (temSaimo) Abas(abas, (aba - 1).coerceIn(0, 3)) { vm.vitrineAba.value = it + 1 }
         // faixa fixa de 3dp: o conteúdo não pula quando o carregamento liga/desliga
         Box(Modifier.fillMaxWidth().height(3.dp)) {

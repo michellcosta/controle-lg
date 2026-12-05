@@ -52,7 +52,6 @@ fun AppRoot(vm: AppViewModel) {
     val showYouTube by vm.showYouTube.collectAsState()
     val showAppPicker by vm.showAppPicker.collectAsState()
     val showSaimoSheet by vm.showSaimoSheet.collectAsState()
-    val showVitrine by vm.showVitrine.collectAsState()
     val connected = conn is TvConnectionState.Connected
 
     val context = LocalContext.current
@@ -139,17 +138,6 @@ fun AppRoot(vm: AppViewModel) {
                 ),
             ) {
                 AppPickerOverlay(vm)
-            }
-
-            // vitrine: busca / agora / jogos / minha lista (dados do Saimo pela ponte)
-            if (showVitrine && connected) {
-                ModalBottomSheet(
-                    onDismissRequest = { vm.closeVitrine() },
-                    containerColor = Color(0xFF0F131A),
-                    dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) },
-                ) {
-                    VitrineContent(vm)
-                }
             }
 
             // sheet: ações do Saimo TV (canal, título, busca)
