@@ -500,6 +500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saimoPular(segundos: Int) =
         saimoOrdem("pular", (if (segundos > 0) "+" else "") + "${segundos}s") { put("segundos", segundos) }
     fun saimoIrPara(pct: Int) = saimoOrdem("irPara", "Pulo para $pct%") { put("pct", pct) }
+    fun saimoPularAbertura() = saimoOrdem("pularAbertura", "Pulando abertura")
     fun saimoProximoEpisodio() = saimoOrdem("proximoEpisodio", "Próximo episódio")
     fun saimoEpisodioAnterior() = saimoOrdem("episodioAnterior", "Episódio anterior")
     fun saimoCanalProximo() = saimoOrdem("canalProximo", "Próximo canal")

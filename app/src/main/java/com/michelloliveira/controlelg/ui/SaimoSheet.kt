@@ -309,6 +309,34 @@ private fun ControlesFilme(vm: AppViewModel, t: JSONObject, onPainel: (String) -
             BotaoIcone(Icons.Filled.Forward10, "Avançar 10 segundos", 56.dp) { vm.saimoPular(10) }
             BotaoIcone(Icons.Filled.SkipNext, "Próximo episódio", 48.dp, habilitado = ehSerie) { vm.saimoProximoEpisodio() }
         }
+        // O botão fica sempre no lugar (apagado fora da abertura): aparecer de repente empurraria a tela.
+        val pular = t.optString("pular")
+        if (ehSerie || pular.isNotEmpty()) {
+            val ativo = pular.isNotEmpty()
+            val brilho by animateFloatAsState(if (ativo) 1f else 0.35f, tween(150, easing = EaseOut), label = "pularAlpha")
+            Box(Modifier.alpha(brilho).semantics { contentDescription = if (ativo) pular else "Pular abertura indisponível" }) {
+                PillButton(
+                    onClick = { if (ativo) vm.saimoPularAbertura() },
+                    modifier = Modifier.fillMaxWidth(),
+                    heightDp = 52.dp,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Filled.SkipNext, null, tint = if (ativo) Mint else TextoSuave, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (ativo) pular else "Pular abertura",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (ativo) Texto else TextoSuave,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (ehSerie) AtalhoPainel(Icons.Filled.FormatListNumbered, "Episódios", Modifier.weight(1f)) { onPainel("episodios") }
             AtalhoPainel(Icons.Filled.Subtitles, "Áudio e legenda", Modifier.weight(1f)) { onPainel("faixas") }
