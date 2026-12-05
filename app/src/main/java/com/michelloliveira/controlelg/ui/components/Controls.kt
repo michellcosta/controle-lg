@@ -103,8 +103,11 @@ fun Modifier.pressScale(
     }
 }
 
+/** Intensidade ÚNICA do brilho de toque: igual em volume, canal, D-pad, pílulas… */
+const val PressGlowAlpha = 0.16f
+
 /**
- * Flash branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
+ * Brilho branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
  * — o botão "acende" em branco sob o dedo e apaga ao soltar.
  * O shape acompanha o botão (círculo, pílula…).
  */
@@ -112,7 +115,7 @@ fun Modifier.pressScale(
 fun PressGlow(
     interactionSource: MutableInteractionSource,
     modifier: Modifier = Modifier,
-    maxAlpha: Float = 0.7f,
+    maxAlpha: Float = PressGlowAlpha,
     shape: Shape = CircleShape,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()

@@ -130,6 +130,7 @@ import com.michelloliveira.controlelg.ui.components.BrandYouTube
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
+import com.michelloliveira.controlelg.ui.components.PressGlowAlpha
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.hapticTap
 import com.michelloliveira.controlelg.ui.components.pressHaptic
@@ -237,7 +238,7 @@ fun RemoteScreen(vm: AppViewModel) {
                     ) { confirmPowerOff = true },
                 contentAlignment = Alignment.Center,
             ) {
-                PressGlow(powerInteraction, Modifier.matchParentSize(), maxAlpha = 0.5f, shape = CircleShape)
+                PressGlow(powerInteraction, Modifier.matchParentSize(), shape = CircleShape)
                 if (waking) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 } else {
@@ -849,7 +850,7 @@ private fun BigDpad(
                     else -> 225f
                 }
                 drawArc(
-                    color = Color.White.copy(alpha = 0.22f * realce),
+                    color = Color.White.copy(alpha = PressGlowAlpha * realce),
                     startAngle = inicio,
                     sweepAngle = 90f,
                     useCenter = true,
@@ -895,7 +896,7 @@ private fun BigDpad(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color.White.copy(alpha = 0.35f * okBrilho), CircleShape),
+                    .background(Color.White.copy(alpha = PressGlowAlpha * okBrilho), CircleShape),
             )
             Text(
                 "OK",
@@ -932,7 +933,7 @@ private fun ColorPill(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        PressGlow(interaction, Modifier.matchParentSize(), maxAlpha = 0.45f, shape = shape)
+        PressGlow(interaction, Modifier.matchParentSize(), shape = shape)
     }
 }
 
