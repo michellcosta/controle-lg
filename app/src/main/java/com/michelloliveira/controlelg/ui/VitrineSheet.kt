@@ -79,8 +79,7 @@ fun VitrineContent(vm: AppViewModel) {
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
 
     // carrega ao entrar na aba (e quando a ponte sobe)
-    LaunchedEffect(aba, ligada) {
-        if (!ligada) return@LaunchedEffect
+    LaunchedEffect(aba) {
         when (aba) {
             1 -> vm.vitrineCarregarAgora()
             2 -> vm.vitrineCarregarJogos()

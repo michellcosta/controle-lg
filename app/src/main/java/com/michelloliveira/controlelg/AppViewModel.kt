@@ -228,6 +228,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun perguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
         vitrineCarregando.value = true
         try {
+            // A TV leva alguns segundos para abrir o Saimo e conectar: espera em vez de desistir.
+            if (ponte?.conectado() != true) {
+                conectarPonte()
+                var t = 0
+                while (ponte?.conectado() != true && t < 24_000) {
+                    delay(500)
+                    t += 500
+                    if (t % 8_000 == 0) conectarPonte() // reenvia o pedido se a TV não pegou
+                }
+            }
             val r = saimoPerguntar(q, args)
             vitrineMsg.value = if (r == null) "Sem resposta do Saimo. Abra o Saimo na TV e tente de novo." else null
             return r
