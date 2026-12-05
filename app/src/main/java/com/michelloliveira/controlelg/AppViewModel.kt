@@ -217,6 +217,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
     val vitrineContinuar = MutableStateFlow<ContinuarAssistindo?>(null)
     val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
+    val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
+    val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
     val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
     /** Aba aberta no Catálogo: 0 Início, 1 Buscar, 2 Agora, 3 Jogos, 4 Lista. */
     val vitrineAba = MutableStateFlow(0)
@@ -313,6 +315,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     sinopse = it.optString("sinopse"),
                     categoria = it.optString("categoria"),
                 )
+            }
+        }
+    }
+
+    /** Abre o Catálogo numa aba (0 Início, 1 Buscar, 2 Ao vivo, 3 Jogos, 4 Lista) — vem dos atalhos do card. */
+    fun abrirCatalogoNaAba(aba: Int) {
+        vitrineFecharDetalhe()
+        vitrineAba.value = aba
+        openVitrine()
+    }
+
+    /** Aba Ao vivo: todos os canais por categoria, como na TV. */
+    fun vitrineCarregarCanais() {
+        viewModelScope.launch {
+            val r = perguntar("canais") ?: return@launch
+            vitrineCategorias.value = r.optJSONArray("categorias").mapObjs { CategoriaTv(it.optString("nome"), it.optInt("n")) }
+            vitrineCanais.value = r.optJSONArray("lista").mapObjs {
+                CanalTv(it.optString("nome"), it.optString("logo"), it.optString("categoria"))
             }
         }
     }
@@ -1232,6 +1252,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 data class FilaVitrine(val titulo: String, val itens: List<ItemVitrine>)
+data class CanalTv(val nome: String, val logo: String, val categoria: String)
+data class CategoriaTv(val nome: String, val n: Int)
 
 data class ItemVitrine(
     val titulo: String,

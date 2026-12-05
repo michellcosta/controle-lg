@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.CanalAgora
+import com.michelloliveira.controlelg.FilaVitrine
 import com.michelloliveira.controlelg.ItemVitrine
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.pressScale
@@ -88,7 +89,7 @@ fun VitrineContent(vm: AppViewModel) {
     val fg by vm.tv.foregroundApp.collectAsState()
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
-    val abas = listOf("Início", "Buscar", "Agora", "Jogos", "Lista")
+    val abas = listOf("Início", "Buscar", "Ao vivo", "Jogos", "Lista")
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val detalhe by vm.vitrineDetalhe.collectAsState()
 
@@ -104,7 +105,7 @@ fun VitrineContent(vm: AppViewModel) {
     LaunchedEffect(aba) {
         when (aba) {
             0 -> vm.vitrineCarregarDescobrir()
-            2 -> vm.vitrineCarregarAgora()
+            2 -> vm.vitrineCarregarCanais()
             3 -> vm.vitrineCarregarJogos()
             4 -> vm.vitrineCarregarLista()
         }
@@ -133,7 +134,7 @@ fun VitrineContent(vm: AppViewModel) {
             when (if (temSaimo) aba else 1) {
                 0 -> AbaInicio(vm)
                 1 -> AbaBusca(vm, temSaimo)
-                2 -> AbaAgora(vm)
+                2 -> AbaAoVivo(vm)
                 3 -> AbaJogos(vm)
                 else -> AbaLista(vm)
             }
@@ -395,6 +396,20 @@ private fun AbaInicio(vm: AppViewModel) {
         Vazio(if (carregando) "Carregando o que está em alta…" else "Nada para mostrar ainda. Abra o Saimo na TV e tente de novo.")
         return
     }
+    // On Demand: Tudo, só Filmes ou só Séries (as fileiras ficam só com o tipo escolhido)
+    var tipoSel by remember { mutableIntStateOf(0) }
+    val filtradas = remember(filas, tipoSel) {
+        if (tipoSel == 0) filas else {
+            val tipo = if (tipoSel == 1) "movie" else "series"
+            filas.map { f -> FilaVitrine(f.titulo, f.itens.filter { it.tipo == tipo }) }.filter { it.itens.size >= 3 }
+        }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChipVitrine("Tudo", tipoSel == 0) { tipoSel = 0 }
+        ChipVitrine("Filmes", tipoSel == 1) { tipoSel = 1 }
+        ChipVitrine("Séries", tipoSel == 2) { tipoSel = 2 }
+    }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         continuar?.let { c ->
             item {
@@ -414,8 +429,8 @@ private fun AbaInicio(vm: AppViewModel) {
                 }
             }
         }
-        items(filas.size) { fi ->
-            val fila = filas[fi]
+        items(filtradas.size) { fi ->
+            val fila = filtradas[fi]
             StaggerIn(fi.coerceAtMost(4)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Secao(fila.titulo)
@@ -428,6 +443,7 @@ private fun AbaInicio(vm: AppViewModel) {
                 }
             }
         }
+    }
     }
 }
 
@@ -444,6 +460,94 @@ internal fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
     ) {
         Capa(it.capa, 104.dp, 150.dp)
         Text(it.titulo, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 2)
+    }
+}
+
+/**
+ * Ao vivo: os canais da TV por categoria para escolher aqui no celular.
+ * A primeira opção, "No ar", mostra o que está passando agora nos principais canais.
+ */
+@Composable
+private fun AbaAoVivo(vm: AppViewModel) {
+    val canais by vm.vitrineCanais.collectAsState()
+    val categorias by vm.vitrineCategorias.collectAsState()
+    val carregando by vm.vitrineCarregando.collectAsState()
+    var cat by remember { mutableStateOf("No ar") }
+    var filtro by remember { mutableStateOf("") }
+    val doGrupo = remember(canais, cat, filtro) {
+        val t = filtro.trim().lowercase()
+        canais.filter { (cat == "Todos" || it.categoria == cat) && (t.length < 2 || it.nome.lowercase().contains(t)) }
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { ChipVitrine("No ar", cat == "No ar") { cat = "No ar" } }
+            item { ChipVitrine("Todos", cat == "Todos") { cat = "Todos" } }
+            items(categorias.size) { i ->
+                val c = categorias[i]
+                ChipVitrine(c.nome, cat == c.nome) { cat = c.nome }
+            }
+        }
+        if (cat == "No ar") {
+            LaunchedEffect(Unit) { vm.vitrineCarregarAgora() }
+            AbaAgora(vm)
+        } else if (canais.isEmpty()) {
+            Vazio(if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o Saimo na TV e tente de novo.")
+        } else {
+            TextField(
+                value = filtro,
+                onValueChange = { filtro = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Filtrar canais", color = TextoSuave) },
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Superficie,
+                    unfocusedContainerColor = Superficie,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = Color.White,
+                    focusedTextColor = Texto,
+                    unfocusedTextColor = Texto,
+                ),
+            )
+            LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(doGrupo.size) { i ->
+                    val c = doGrupo[i]
+                    Cartao(onClick = { vm.saimoAbrirCanal(c.nome) }, index = i) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Capa(c.logo, 48.dp, 48.dp, logo = true)
+                            Column(Modifier.weight(1f)) {
+                                Text(c.nome, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
+                                if (cat == "Todos") Text(c.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Pílula de seleção do Catálogo (categorias, filtros): a ativa fica mais clara. */
+@Composable
+internal fun ChipVitrine(texto: String, ativa: Boolean, onClick: () -> Unit) {
+    val interacao = remember { MutableInteractionSource() }
+    val fundo by animateColorAsState(if (ativa) Color(0xFF2A3342) else Superficie, tween(150, easing = EaseOut), label = "chipFundo")
+    val cor by animateColorAsState(if (ativa) Texto else TextoSuave, tween(150, easing = EaseOut), label = "chipCor")
+    val forma = RoundedCornerShape(14.dp)
+    Box(
+        Modifier
+            .height(36.dp)
+            .pressScale(interacao, 0.96f)
+            .clip(forma)
+            .background(fundo, forma)
+            .border(1.dp, Stroke, forma)
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
     }
 }
 

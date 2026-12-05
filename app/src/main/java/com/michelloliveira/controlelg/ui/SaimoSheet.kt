@@ -153,11 +153,29 @@ fun SaimoSheetContent(vm: AppViewModel) {
             }
         }
 
+        // Busca logo abaixo do "Ir para"; abre direto na aba Buscar do catálogo
+        StaggerIn(4) {
+            PillButton(
+                onClick = { vm.closeSaimoSheet(); vm.abrirCatalogoNaAba(1) },
+                modifier = Modifier.fillMaxWidth(),
+                heightDp = 56.dp,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Filled.Search, null, tint = TextoSuave, modifier = Modifier.size(22.dp))
+                    Text("Buscar filmes, séries e canais", style = MaterialTheme.typography.bodyLarge, color = TextoSuave)
+                }
+            }
+        }
+
         // Início do catálogo aqui mesmo: o que está em alta, sem abrir outra tela
         val filas by vm.vitrineFilas.collectAsState()
         androidx.compose.runtime.LaunchedEffect(ligada) { if (ligada) vm.vitrineCarregarDescobrir() }
         if (filas.isNotEmpty()) {
-            StaggerIn(4) {
+            StaggerIn(5) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     filas.take(3).forEach { fila ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,23 +191,6 @@ fun SaimoSheetContent(vm: AppViewModel) {
                             }
                         }
                     }
-                }
-            }
-        }
-
-        StaggerIn(5) {
-            PillButton(
-                onClick = { vm.closeSaimoSheet(); vm.openVitrine() },
-                modifier = Modifier.fillMaxWidth(),
-                heightDp = 56.dp,
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Filled.Search, null, tint = TextoSuave, modifier = Modifier.size(22.dp))
-                    Text("Buscar filmes, séries e canais", style = MaterialTheme.typography.bodyLarge, color = TextoSuave)
                 }
             }
         }
@@ -672,7 +673,19 @@ private val destinos = listOf(
 )
 
 private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
-    if (d.secao == "continuar") saimoContinuar() else saimoAbrirSecao(d.secao, d.rotulo)
+    // Ao vivo, Jogos, On Demand e Favoritos aparecem aqui no celular (Catálogo); o resto vai para a TV.
+    val aba = when (d.secao) {
+        "ondemand" -> 0
+        "aovivo" -> 2
+        "jogos" -> 3
+        "favoritos" -> 4
+        else -> -1
+    }
+    when {
+        d.secao == "continuar" -> saimoContinuar()
+        aba >= 0 -> { closeSaimoSheet(); abrirCatalogoNaAba(aba) }
+        else -> saimoAbrirSecao(d.secao, d.rotulo)
+    }
 }
 
 internal fun mmss(seg: Int): String {
