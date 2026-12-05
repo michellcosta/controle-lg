@@ -399,6 +399,92 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
     fun saimoContinuar() = saimoOrdem("continuar", "Continuar assistindo")
 
+    // ---- Episódios e faixas (Saimo 2.1.8+): lista e escolha pelo celular -----
+
+    val saimoEpisodios = MutableStateFlow<EpisodiosTv?>(null)
+    val saimoFaixas = MutableStateFlow<FaixasTv?>(null)
+    val saimoCarregando = MutableStateFlow(false)
+
+    /** Carrega a lista de episódios da série que está tocando. */
+    fun saimoCarregarEpisodios() {
+        viewModelScope.launch {
+            saimoCarregando.value = true
+            try {
+                val r = saimoPerguntar("episodios") ?: run { saimoEpisodios.value = null; return@launch }
+                saimoEpisodios.value = EpisodiosTv(
+                    serie = r.optString("serie"),
+                    atual = r.optInt("atual", -1),
+                    lista = r.optJSONArray("lista").mapObjs {
+                        EpisodioTv(
+                            i = it.optInt("i"),
+                            temporada = it.optInt("temporada"),
+                            numero = it.optInt("numero"),
+                            titulo = it.optString("titulo"),
+                        )
+                    },
+                )
+            } finally {
+                saimoCarregando.value = false
+            }
+        }
+    }
+
+    fun saimoEscolherEpisodio(e: EpisodioTv) {
+        saimoOrdem("episodio", "T${e.temporada} E${e.numero} no Saimo") { put("indice", e.i) }
+        // a TV troca de episódio: marca já aqui para a lista responder na hora
+        saimoEpisodios.value = saimoEpisodios.value?.copy(atual = e.i)
+    }
+
+    /** Carrega versões (dublado/legendado, qualidade) e legendas do que está tocando. */
+    fun saimoCarregarFaixas() {
+        viewModelScope.launch {
+            saimoCarregando.value = true
+            try {
+                val r = saimoPerguntar("faixas") ?: run { saimoFaixas.value = null; return@launch }
+                saimoFaixas.value = FaixasTv(
+                    fontes = r.optJSONArray("fontes").mapObjs {
+                        FonteTv(it.optInt("i"), it.optString("rotulo"), it.optBoolean("ativa"))
+                    },
+                    legendas = r.optJSONArray("legendas").mapObjs {
+                        LegendaTv(it.optString("id"), it.optString("rotulo"), it.optBoolean("ativa"))
+                    },
+                    legendaLigada = r.optBoolean("legendaLigada"),
+                    atraso = r.optDouble("atraso", 0.0),
+                    podeLegenda = r.optBoolean("podeLegenda"),
+                )
+            } finally {
+                saimoCarregando.value = false
+            }
+        }
+    }
+
+    fun saimoEscolherFonte(f: FonteTv) {
+        saimoOrdem("fonte", "Fonte: ${f.rotulo}") { put("indice", f.i) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(fontes = fx.fontes.map { it.copy(ativa = it.i == f.i) })
+        }
+    }
+
+    fun saimoEscolherLegenda(l: LegendaTv) {
+        saimoOrdem("legenda", "Legenda: ${l.rotulo}") { put("id", l.id) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(legendaLigada = true, legendas = fx.legendas.map { it.copy(ativa = it.id == l.id) })
+        }
+    }
+
+    fun saimoDesligarLegenda() {
+        saimoOrdem("legenda", "Legendas desligadas") { put("desligar", true) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(legendaLigada = false, legendas = fx.legendas.map { it.copy(ativa = false) })
+        }
+    }
+
+    /** Atraso da legenda em segundos (+/−): a fala chega antes ou depois. */
+    fun saimoAtrasoLegenda(delta: Double) {
+        saimoOrdem("legenda", "Atraso da legenda") { put("atraso", delta) }
+        saimoFaixas.value = saimoFaixas.value?.let { it.copy(atraso = (it.atraso + delta).coerceIn(-30.0, 30.0)) }
+    }
+
     /** secao: home, buscar, aovivo, jogos, tabela, ondemand, favoritos, radios, guia, filmes, series */
     fun saimoAbrirSecao(secao: String, rotulo: String) =
         saimoOrdem("abrirSecao", "$rotulo no Saimo") { put("secao", secao) }
@@ -993,4 +1079,15 @@ data class JogoHoje(
     val inicio: Long,
 )
 
+data class EpisodioTv(val i: Int, val temporada: Int, val numero: Int, val titulo: String)
+data class EpisodiosTv(val serie: String, val atual: Int, val lista: List<EpisodioTv>)
+data class FonteTv(val i: Int, val rotulo: String, val ativa: Boolean)
+data class LegendaTv(val id: String, val rotulo: String, val ativa: Boolean)
+data class FaixasTv(
+    val fontes: List<FonteTv>,
+    val legendas: List<LegendaTv>,
+    val legendaLigada: Boolean,
+    val atraso: Double,
+    val podeLegenda: Boolean,
+)
 data class ContinuarAssistindo(val titulo: String, val pos: Int, val dur: Int, val capa: String)

@@ -1,6 +1,7 @@
 package com.michelloliveira.controlelg.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,6 +11,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Forward10
@@ -59,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -71,6 +79,8 @@ import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.StaggerIn
+import com.michelloliveira.controlelg.ui.components.pressScale
+import com.michelloliveira.controlelg.EpisodioTv
 import com.michelloliveira.controlelg.ui.theme.EaseOut
 import com.michelloliveira.controlelg.ui.theme.Stroke
 import com.michelloliveira.controlelg.ui.theme.buttonGradient
@@ -95,6 +105,7 @@ fun SaimoSheetContent(vm: AppViewModel) {
     val estado by vm.saimoEstado.collectAsState()
     val erro by vm.saimoError.collectAsState()
     val tocando = estado?.optJSONObject("tocando")
+    var painel by remember { mutableStateOf<String?>(null) }
 
     Column(
         Modifier
@@ -104,12 +115,20 @@ fun SaimoSheetContent(vm: AppViewModel) {
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        if (painel == "episodios") {
+            PainelEpisodios(vm) { painel = null }
+            return@Column
+        }
+        if (painel == "faixas") {
+            PainelFaixas(vm) { painel = null }
+            return@Column
+        }
         StaggerIn(0) { Cabecalho(ligada) }
         StaggerIn(1) { AgoraTocando(tocando, ligada) }
 
         if (tocando != null) {
             StaggerIn(2) {
-                if (tocando.optBoolean("aoVivo")) ControlesAoVivo(vm) else ControlesFilme(vm, tocando)
+                if (tocando.optBoolean("aoVivo")) ControlesAoVivo(vm) else ControlesFilme(vm, tocando) { painel = it }
             }
         }
 
@@ -237,7 +256,7 @@ private fun Etiqueta(texto: String, cor: Color) {
 
 /** Filme / série: barra que o dedo arrasta + transporte. */
 @Composable
-private fun ControlesFilme(vm: AppViewModel, t: JSONObject) {
+private fun ControlesFilme(vm: AppViewModel, t: JSONObject, onPainel: (String) -> Unit) {
     val dur = t.optInt("dur")
     val pos = t.optInt("pos")
     val pausado = t.optBoolean("pausado")
@@ -284,6 +303,10 @@ private fun ControlesFilme(vm: AppViewModel, t: JSONObject) {
             BotaoPrincipal(pausado) { vm.saimoPlayPausa() }
             BotaoIcone(Icons.Filled.Forward10, "Avançar 10 segundos", 56.dp) { vm.saimoPular(10) }
             BotaoIcone(Icons.Filled.SkipNext, "Próximo episódio", 48.dp, habilitado = ehSerie) { vm.saimoProximoEpisodio() }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (ehSerie) AtalhoPainel(Icons.Filled.FormatListNumbered, "Episódios", Modifier.weight(1f)) { onPainel("episodios") }
+            AtalhoPainel(Icons.Filled.Subtitles, "Áudio e legenda", Modifier.weight(1f)) { onPainel("faixas") }
         }
     }
 }
@@ -361,6 +384,185 @@ private fun BotaoRotulado(
             }
         }
         Text(rotulo, style = MaterialTheme.typography.labelSmall, color = TextoSuave, textAlign = TextAlign.Center)
+    }
+}
+
+
+// ------------------------------------------------- episódios, áudio e legenda
+
+@Composable
+private fun AtalhoPainel(icone: ImageVector, rotulo: String, modifier: Modifier, onClick: () -> Unit) {
+    PillButton(onClick = onClick, modifier = modifier, heightDp = 48.dp) {
+        Row(
+            Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(icone, null, tint = Texto, modifier = Modifier.size(20.dp))
+            Text(rotulo, style = MaterialTheme.typography.labelLarge, color = Texto, maxLines = 1)
+        }
+    }
+}
+
+/** Cabeçalho dos painéis: voltar + título, no mesmo botão redondo do resto. */
+@Composable
+private fun CabecalhoPainel(titulo: String, sub: String? = null, onVoltar: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.semantics { contentDescription = "Voltar" }) {
+            CircleButton(sizeDp = 44.dp, onClick = onVoltar) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Texto, modifier = Modifier.size(22.dp))
+            }
+        }
+        Column {
+            Text(titulo, style = MaterialTheme.typography.titleLarge, color = Texto, maxLines = 1)
+            if (!sub.isNullOrBlank()) Text(sub, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1)
+        }
+    }
+}
+
+/** Pílula pequena de seleção (temporadas): ativa fica mais clara, igual às abas da vitrine. */
+@Composable
+private fun Selo(texto: String, ativa: Boolean, onClick: () -> Unit) {
+    val interacao = remember { MutableInteractionSource() }
+    val fundo by animateColorAsState(if (ativa) Color(0xFF2A3342) else Color(0xFF141922), tween(150, easing = EaseOut), label = "seloFundo")
+    val cor by animateColorAsState(if (ativa) Texto else TextoSuave, tween(150, easing = EaseOut), label = "seloCor")
+    val forma = RoundedCornerShape(14.dp)
+    Box(
+        Modifier
+            .height(38.dp)
+            .pressScale(interacao, 0.96f)
+            .clip(forma)
+            .background(fundo, forma)
+            .border(1.dp, Stroke, forma)
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
+    }
+}
+
+/** Linha de escolha com marca de selecionado (versão, legenda). */
+@Composable
+private fun LinhaEscolha(texto: String, ativa: Boolean, onClick: () -> Unit) {
+    PillButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), heightDp = 52.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(texto, style = MaterialTheme.typography.bodyMedium, color = Texto, maxLines = 1, modifier = Modifier.weight(1f))
+            if (ativa) Icon(Icons.Filled.Check, "Selecionado", tint = Mint, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun PainelEpisodios(vm: AppViewModel, onVoltar: () -> Unit) {
+    val dados by vm.saimoEpisodios.collectAsState()
+    val carregando by vm.saimoCarregando.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.saimoCarregarEpisodios() }
+
+    CabecalhoPainel("Episódios", dados?.serie, onVoltar)
+    val d = dados
+    if (d == null || d.lista.isEmpty()) {
+        Text(
+            if (carregando) "Carregando…" else "Sem resposta do Saimo. Abra uma série na TV.",
+            style = MaterialTheme.typography.bodyMedium, color = TextoSuave,
+        )
+        return
+    }
+    val temporadas = d.lista.map { it.temporada }.distinct().sorted()
+    val daAtual = d.lista.firstOrNull { it.i == d.atual }?.temporada
+    var escolhida by remember(temporadas) { mutableStateOf(daAtual ?: temporadas.first()) }
+    if (temporadas.size > 1) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(temporadas) { t -> Selo(if (t > 0) "Temporada $t" else "Episódios", t == escolhida) { escolhida = t } }
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        d.lista.filter { it.temporada == escolhida }.forEach { e -> LinhaEpisodio(e, e.i == d.atual) { vm.saimoEscolherEpisodio(e) } }
+    }
+}
+
+@Composable
+private fun LinhaEpisodio(e: EpisodioTv, atual: Boolean, onClick: () -> Unit) {
+    PillButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), heightDp = 58.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                "E${e.numero}",
+                style = Tabular.merge(MaterialTheme.typography.labelLarge),
+                color = if (atual) Mint else TextoSuave,
+                modifier = Modifier.width(36.dp),
+            )
+            Text(
+                e.titulo.ifBlank { "Episódio ${e.numero}" },
+                style = MaterialTheme.typography.bodyMedium, color = Texto, maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            if (atual) Etiqueta("TOCANDO", Mint)
+        }
+    }
+}
+
+@Composable
+private fun PainelFaixas(vm: AppViewModel, onVoltar: () -> Unit) {
+    val dados by vm.saimoFaixas.collectAsState()
+    val carregando by vm.saimoCarregando.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.saimoCarregarFaixas() }
+
+    CabecalhoPainel("Áudio e legenda", null, onVoltar)
+    val d = dados
+    if (d == null) {
+        Text(
+            if (carregando) "Carregando…" else "Sem resposta do Saimo. Abra um filme ou série na TV.",
+            style = MaterialTheme.typography.bodyMedium, color = TextoSuave,
+        )
+        return
+    }
+    if (d.fontes.size > 1) {
+        Rotulo("Versão e áudio")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            d.fontes.forEach { f -> LinhaEscolha(f.rotulo, f.ativa) { vm.saimoEscolherFonte(f) } }
+        }
+    }
+    if (d.podeLegenda) {
+        Rotulo("Legenda")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LinhaEscolha("Desligada", !d.legendaLigada) { vm.saimoDesligarLegenda() }
+            d.legendas.forEach { l -> LinhaEscolha(l.rotulo, l.ativa) { vm.saimoEscolherLegenda(l) } }
+            if (carregando && d.legendas.isEmpty()) Text("Buscando legendas…", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+            if (!carregando && d.legendas.isEmpty()) Text("Nenhuma legenda encontrada para este título.", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+        }
+        if (d.legendaLigada) {
+            Rotulo("Atraso da legenda")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AtalhoAtraso("−0,5 s", Modifier.weight(1f)) { vm.saimoAtrasoLegenda(-0.5) }
+                Text(
+                    (if (d.atraso > 0) "+" else "") + "%.1f s".format(d.atraso),
+                    style = Tabular.merge(MaterialTheme.typography.titleSmall), color = Texto,
+                    textAlign = TextAlign.Center, modifier = Modifier.width(72.dp),
+                )
+                AtalhoAtraso("+0,5 s", Modifier.weight(1f)) { vm.saimoAtrasoLegenda(0.5) }
+            }
+        }
+    } else if (d.fontes.size <= 1) {
+        Text("Este vídeo não tem opções de áudio ou legenda.", style = MaterialTheme.typography.bodyMedium, color = TextoSuave)
+    }
+}
+
+@Composable
+private fun AtalhoAtraso(rotulo: String, modifier: Modifier, onClick: () -> Unit) {
+    PillButton(onClick = onClick, modifier = modifier, heightDp = 48.dp) {
+        Text(rotulo, style = MaterialTheme.typography.labelLarge, color = Texto)
     }
 }
 
