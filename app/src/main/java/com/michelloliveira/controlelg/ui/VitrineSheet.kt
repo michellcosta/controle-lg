@@ -182,15 +182,21 @@ private fun Cartao(
 }
 
 @Composable
-private fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp) {
+private fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boolean = false) {
     Box(
         Modifier
             .size(largura, altura)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF1C2330)),
+            .background(if (logo) Color(0xFFE9EDF3) else Color(0xFF1C2330)),
     ) {
         if (url.isNotBlank()) {
-            AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            // pôster preenche (Crop); logo de canal aparece inteiro (Fit) com respiro, nunca cortado
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = if (logo) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().then(if (logo) Modifier.padding(6.dp) else Modifier),
+            )
         }
     }
 }
@@ -241,7 +247,7 @@ private fun abrirItem(vm: AppViewModel, it: ItemVitrine) {
 @Composable
 private fun LinhaItem(it: ItemVitrine) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Capa(it.capa)
+        if (it.tipo == "channel") Capa(it.capa, 64.dp, 64.dp, logo = true) else Capa(it.capa)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(it.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
             val tipo = when (it.tipo) { "movie" -> "Filme"; "series" -> "Série"; else -> "Canal ao vivo" }
@@ -275,7 +281,7 @@ private fun AbaAgora(vm: AppViewModel) {
 @Composable
 private fun LinhaCanal(c: CanalAgora) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Capa(c.logo, 52.dp, 52.dp)
+        Capa(c.logo, 52.dp, 52.dp, logo = true)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(c.canal, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1)
             if (c.agora.isNotBlank()) {
