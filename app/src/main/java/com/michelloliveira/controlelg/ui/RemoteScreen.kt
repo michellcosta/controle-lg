@@ -1236,18 +1236,25 @@ private fun SegmentCell(
     }
 }
 
-/** "Agora no Saimo": aparece com o Saimo na TV; toque abre o controle dele. */
+/**
+ * Card do Saimo: aparece quando o Saimo está na TV, conectado, ou apenas instalado
+ * (fechado: toque abre o Saimo e já liga a ponte). Sem o app instalado, não aparece.
+ */
 @Composable
 private fun SaimoAgoraCard(vm: AppViewModel) {
     val fg by vm.tv.foregroundApp.collectAsState()
     val ligada by vm.ponteConectada.collectAsState()
     val estado by vm.saimoEstado.collectAsState()
-    if (fg != "com.saimo.tv" && !ligada) return
+    val apps by vm.apps.collectAsState()
+    val instalado = apps.any { it.id == "com.saimo.tv" }
+    if (fg != "com.saimo.tv" && !ligada && !instalado) return
+    val fechado = fg != "com.saimo.tv" && !ligada
     val t = estado?.optJSONObject("tocando")
     val serie = t?.optString("serie").orEmpty()
     val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
     val vivo = t?.optBoolean("aoVivo") == true
     val detalhe = when {
+        fechado -> "Toque para abrir na TV"
         !ligada -> "Conectando…"
         t == null -> "Toque para controlar"
         vivo -> "AO VIVO"
