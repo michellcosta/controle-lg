@@ -1,270 +1,390 @@
 package com.michelloliveira.controlelg.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.sp
 import com.michelloliveira.controlelg.AppViewModel
-import com.michelloliveira.controlelg.ui.components.hapticTap
+import com.michelloliveira.controlelg.ui.components.CircleButton
+import com.michelloliveira.controlelg.ui.components.PillButton
+import com.michelloliveira.controlelg.ui.components.StaggerIn
+import com.michelloliveira.controlelg.ui.theme.EaseOut
+import com.michelloliveira.controlelg.ui.theme.Stroke
+import com.michelloliveira.controlelg.ui.theme.buttonGradient
+import org.json.JSONObject
+
+private val Texto = Color(0xFFE6EAF0)
+private val TextoSuave = Color(0xFF9AA3AE)
+private val Mint = Color(0xFF7DFFB3)
+private val Ambar = Color(0xFFF5C518)
+
+/** Números sem "tremer" quando mudam (tabular). */
+private val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 /**
- * Sheet de ações do Saimo TV: canal ao vivo por nome, ficha de filme/série
- * e busca já digitada — via params do launch do webOS.
+ * Controle do Saimo TV. Mostra só o que serve para o que está na TV:
+ * filme/série (play, ±10 s, episódios, barra) ou canal ao vivo (canais, fonte).
+ * Feito com os mesmos componentes do controle: degradê + borda de luz + press scale.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SaimoSheetContent(vm: AppViewModel) {
-    val error by vm.saimoError.collectAsState()
     val ligada by vm.ponteConectada.collectAsState()
     val estado by vm.saimoEstado.collectAsState()
-    val view = LocalView.current
-    val buzz: () -> Unit = { view.hapticTap() }
-
-    var canal by remember { mutableStateOf("") }
-    var titulo by remember { mutableStateOf("") }
-    var tipo by remember { mutableStateOf("series") }
-    var busca by remember { mutableStateOf("") }
+    val erro by vm.saimoError.collectAsState()
+    val tocando = estado?.optJSONObject("tocando")
 
     Column(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 36.dp),
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Saimo TV", style = MaterialTheme.typography.titleMedium)
-        AgoraNoSaimo(ligada, estado)
-        Button(
-            onClick = { buzz(); vm.closeSaimoSheet(); vm.openVitrine() },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Explorar o catálogo no celular")
+        StaggerIn(0) { Cabecalho(ligada) }
+        StaggerIn(1) { AgoraTocando(tocando, ligada) }
+
+        if (tocando != null) {
+            StaggerIn(2) {
+                if (tocando.optBoolean("aoVivo")) ControlesAoVivo(vm) else ControlesFilme(vm, tocando)
+            }
         }
 
-        // ------------------------------------------ controle do que está tocando
-        Text("Reprodução", style = MaterialTheme.typography.labelLarge)
-        Linha {
-            Botao("⏪ 10s", buzz) { vm.saimoPular(-10) }
-            Botao("⏯", buzz) { vm.saimoPlayPausa() }
-            Botao("10s ⏩", buzz) { vm.saimoPular(10) }
-        }
-        Linha {
-            Botao("⏮ Ep.", buzz) { vm.saimoEpisodioAnterior() }
-            Botao("Ep. ⏭", buzz) { vm.saimoProximoEpisodio() }
-            Botao("Fonte", buzz) { vm.saimoProximaFonte() }
-        }
-        Linha {
-            Botao("CH −", buzz) { vm.saimoCanalAnterior() }
-            Botao("CH +", buzz) { vm.saimoCanalProximo() }
-            Botao("★", buzz) { vm.saimoFavoritar() }
-        }
-        Linha {
-            Botao("30%", buzz) { vm.saimoIrPara(30) }
-            Botao("50%", buzz) { vm.saimoIrPara(50) }
-            Botao("80%", buzz) { vm.saimoIrPara(80) }
+        StaggerIn(3) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Rotulo("Ir para")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(destinos) { d ->
+                        PillButton(onClick = { vm.saimoDestino(d) }, heightDp = 44.dp) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(d.icone, null, tint = Texto, modifier = Modifier.size(18.dp))
+                                Text(d.rotulo, style = MaterialTheme.typography.labelLarge, color = Texto, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        // ------------------------------------------ ir para uma seção
-        Text("Abrir", style = MaterialTheme.typography.labelLarge)
-        Linha {
-            Botao("Início", buzz) { vm.saimoAbrirSecao("home", "Início") }
-            Botao("Ao vivo", buzz) { vm.saimoAbrirSecao("aovivo", "Ao vivo") }
-            Botao("Jogos", buzz) { vm.saimoAbrirSecao("jogos", "Jogos") }
-        }
-        Linha {
-            Botao("On Demand", buzz) { vm.saimoAbrirSecao("ondemand", "On Demand") }
-            Botao("Favoritos", buzz) { vm.saimoAbrirSecao("favoritos", "Favoritos") }
-            Botao("Continuar", buzz) { vm.saimoContinuar() }
+        StaggerIn(4) {
+            PillButton(
+                onClick = { vm.closeSaimoSheet(); vm.openVitrine() },
+                modifier = Modifier.fillMaxWidth(),
+                heightDp = 56.dp,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Filled.Search, null, tint = TextoSuave, modifier = Modifier.size(22.dp))
+                    Text("Buscar filmes, séries e canais", style = MaterialTheme.typography.bodyLarge, color = TextoSuave)
+                }
+            }
         }
 
-        // ------------------------------------------ canal ao vivo por nome
-        OutlinedTextField(
-            value = canal,
-            onValueChange = { canal = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Canal ao vivo") },
-            placeholder = { Text("Ex.: Band, Globo, SBT…") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(
-                onDone = { if (canal.isNotBlank()) vm.saimoAbrirCanal(canal.trim()) },
-            ),
+        erro?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+// ----------------------------------------------------------------- partes
+
+@Composable
+private fun Rotulo(texto: String) {
+    Text(texto, style = MaterialTheme.typography.labelMedium, color = TextoSuave)
+}
+
+@Composable
+private fun Cabecalho(ligada: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Saimo TV", style = MaterialTheme.typography.titleLarge, color = Texto)
+        val cor by androidx.compose.animation.animateColorAsState(
+            if (ligada) Mint else Ambar,
+            tween(200, easing = EaseOut),
+            label = "status",
         )
-        Button(
-            onClick = { buzz(); vm.saimoAbrirCanal(canal.trim()) },
-            enabled = canal.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Assistir canal")
-        }
-
-        // ------------------------------------------ título (filme ou série)
-        OutlinedTextField(
-            value = titulo,
-            onValueChange = { titulo = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Filme ou série") },
-            placeholder = { Text("Ex.: VisionQuest") },
-            singleLine = true,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = tipo == "movie",
-                onClick = { tipo = "movie" },
-                label = { Text("Filme") },
-            )
-            FilterChip(
-                selected = tipo == "series",
-                onClick = { tipo = "series" },
-                label = { Text("Série") },
-            )
-        }
-        Button(
-            onClick = { buzz(); vm.saimoAbrirTitulo(titulo.trim(), tipo) },
-            enabled = titulo.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Abrir título")
-        }
-
-        // ------------------------------------------ busca já digitada
-        OutlinedTextField(
-            value = busca,
-            onValueChange = { busca = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Buscar no Saimo") },
-            placeholder = { Text("Ex.: patrulha canina") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Search,
-            ),
-            keyboardActions = KeyboardActions(
-                onSearch = { if (busca.isNotBlank()) vm.saimoBuscar(busca.trim()) },
-            ),
-        )
-        Button(
-            onClick = { buzz(); vm.saimoBuscar(busca.trim()) },
-            enabled = busca.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Buscar")
-        }
-
-        error?.let { msg ->
-            Text(
-                msg,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
+        Box(Modifier.size(8.dp).background(cor, CircleShape))
         Text(
-            "Dica: com o Saimo fechado, funciona na versão atual da TV. " +
-                "Com o Saimo aberto, requer o Saimo 2.1.4+ (botões de reprodução e seções: 2.1.5+).",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (ligada) "conectado" else "conectando…",
+            style = MaterialTheme.typography.labelMedium,
+            color = TextoSuave,
         )
     }
 }
 
+/** Cartão com o que está na TV: título, detalhe e barra. */
 @Composable
-private fun Linha(content: @Composable RowScope.() -> Unit) {
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        content = content,
+private fun AgoraTocando(t: JSONObject?, ligada: Boolean) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(buttonGradient(), shape)
+            .border(1.dp, Stroke, shape)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (t == null) {
+            Text(
+                if (ligada) "Nada tocando no Saimo" else "Procurando o Saimo na TV…",
+                style = MaterialTheme.typography.titleMedium,
+                color = Texto,
+            )
+            Text(
+                if (ligada) "Escolha um destino abaixo ou busque um título." else "Abra o Saimo na TV se não conectar.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextoSuave,
+            )
+            return@Column
+        }
+        val serie = t.optString("serie")
+        val titulo = serie.ifEmpty { t.optString("titulo") }
+        val vivo = t.optBoolean("aoVivo")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (vivo) Etiqueta("AO VIVO", Mint)
+            else if (t.optBoolean("pausado")) Etiqueta("PAUSADO", Ambar)
+        }
+        Text(titulo, style = MaterialTheme.typography.titleMedium, color = Texto, maxLines = 2)
+        val sub = when {
+            vivo -> t.optString("categoria").takeIf { it.isNotBlank() }
+            serie.isNotEmpty() -> t.optString("episodio").takeIf { it.isNotBlank() }
+            else -> null
+        }
+        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Etiqueta(texto: String, cor: Color) {
+    Text(
+        texto,
+        modifier = Modifier
+            .background(cor.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.6.sp),
+        color = cor,
     )
 }
 
+/** Filme / série: barra que o dedo arrasta + transporte. */
 @Composable
-private fun RowScope.Botao(texto: String, buzz: () -> Unit, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = { buzz(); onClick() },
-        modifier = Modifier.weight(1f),
-    ) {
-        Text(texto, maxLines = 1)
+private fun ControlesFilme(vm: AppViewModel, t: JSONObject) {
+    val dur = t.optInt("dur")
+    val pos = t.optInt("pos")
+    val pausado = t.optBoolean("pausado")
+    val ehSerie = t.optString("serie").isNotEmpty()
+    var arrastando by remember { mutableStateOf(false) }
+    var valor by remember { mutableFloatStateOf(0f) }
+    val real = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+    // constante, sem aceleração: movimento contínuo de barra de progresso
+    val suave by animateFloatAsState(real, tween(900, easing = androidx.compose.animation.core.LinearEasing), label = "barra")
+    val mostrado = if (arrastando) valor else suave
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column {
+            Slider(
+                value = mostrado,
+                onValueChange = { arrastando = true; valor = it },
+                onValueChangeFinished = {
+                    arrastando = false
+                    vm.saimoIrPara((valor * 100).toInt())
+                },
+                enabled = dur > 0,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color(0x26FFFFFF),
+                    disabledThumbColor = Color(0x33FFFFFF),
+                    disabledActiveTrackColor = Color(0x33FFFFFF),
+                    disabledInactiveTrackColor = Color(0x14FFFFFF),
+                ),
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                val atual = if (arrastando) (valor * dur).toInt() else pos
+                Text(mmss(atual), style = Tabular.merge(MaterialTheme.typography.labelMedium), color = TextoSuave)
+                Text("-" + mmss((dur - atual).coerceAtLeast(0)), style = Tabular.merge(MaterialTheme.typography.labelMedium), color = TextoSuave)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BotaoIcone(Icons.Filled.SkipPrevious, "Episódio anterior", 48.dp, habilitado = ehSerie) { vm.saimoEpisodioAnterior() }
+            BotaoIcone(Icons.Filled.Replay10, "Voltar 10 segundos", 56.dp) { vm.saimoPular(-10) }
+            BotaoPrincipal(pausado) { vm.saimoPlayPausa() }
+            BotaoIcone(Icons.Filled.Forward10, "Avançar 10 segundos", 56.dp) { vm.saimoPular(10) }
+            BotaoIcone(Icons.Filled.SkipNext, "Próximo episódio", 48.dp, habilitado = ehSerie) { vm.saimoProximoEpisodio() }
+        }
     }
 }
 
-private fun mmss(seg: Int): String {
+/** Canal ao vivo: sobe/desce de canal, troca de fonte, favorito. */
+@Composable
+private fun ControlesAoVivo(vm: AppViewModel) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Top,
+    ) {
+        BotaoRotulado(Icons.Filled.KeyboardArrowDown, "Canal anterior", "Canal −", 64.dp) { vm.saimoCanalAnterior() }
+        BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", "Fonte", 56.dp) { vm.saimoProximaFonte() }
+        BotaoRotulado(Icons.Filled.Star, "Favoritar", "Favorito", 56.dp) { vm.saimoFavoritar() }
+        BotaoRotulado(Icons.Filled.KeyboardArrowUp, "Próximo canal", "Canal +", 64.dp) { vm.saimoCanalProximo() }
+    }
+}
+
+@Composable
+private fun BotaoIcone(
+    icone: ImageVector,
+    descricao: String,
+    tamanho: androidx.compose.ui.unit.Dp,
+    habilitado: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .semantics { contentDescription = descricao }
+            .alpha(if (habilitado) 1f else 0.35f),
+    ) {
+        CircleButton(sizeDp = tamanho, onClick = { if (habilitado) onClick() }) {
+            Icon(icone, null, tint = Texto, modifier = Modifier.size(tamanho * 0.48f))
+        }
+    }
+}
+
+/** Play/pause grande: o ícone troca com fade + escala curtinha (150 ms). */
+@Composable
+private fun BotaoPrincipal(pausado: Boolean, onClick: () -> Unit) {
+    Box(Modifier.semantics { contentDescription = if (pausado) "Continuar" else "Pausar" }) {
+        CircleButton(sizeDp = 76.dp, onClick = onClick, pressedScale = 0.92f) {
+            AnimatedContent(
+                targetState = pausado,
+                transitionSpec = {
+                    (fadeIn(tween(150, easing = EaseOut)) + scaleIn(tween(150, easing = EaseOut), initialScale = 0.85f)) togetherWith
+                        (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.85f))
+                },
+                label = "playPausa",
+            ) { p ->
+                Icon(
+                    if (p) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                    contentDescription = null,
+                    tint = Texto,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotaoRotulado(
+    icone: ImageVector,
+    descricao: String,
+    rotulo: String,
+    tamanho: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.semantics { contentDescription = descricao }) {
+            CircleButton(sizeDp = tamanho, onClick = onClick) {
+                Icon(icone, null, tint = Texto, modifier = Modifier.size(tamanho * 0.5f))
+            }
+        }
+        Text(rotulo, style = MaterialTheme.typography.labelSmall, color = TextoSuave, textAlign = TextAlign.Center)
+    }
+}
+
+// ---------------------------------------------------------------- destinos
+
+class DestinoSaimo(val secao: String, val rotulo: String, val icone: ImageVector)
+
+private val destinos = listOf(
+    DestinoSaimo("home", "Início", Icons.Filled.Home),
+    DestinoSaimo("aovivo", "Ao vivo", Icons.Filled.LiveTv),
+    DestinoSaimo("jogos", "Jogos", Icons.Filled.SportsSoccer),
+    DestinoSaimo("ondemand", "On Demand", Icons.Filled.VideoLibrary),
+    DestinoSaimo("favoritos", "Favoritos", Icons.Filled.Favorite),
+    DestinoSaimo("continuar", "Continuar", Icons.Filled.History),
+)
+
+private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
+    if (d.secao == "continuar") saimoContinuar() else saimoAbrirSecao(d.secao, d.rotulo)
+}
+
+internal fun mmss(seg: Int): String {
     val s = seg.coerceAtLeast(0)
     val h = s / 3600
     val m = (s % 3600) / 60
     val r = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, r) else "%d:%02d".format(m, r)
-}
-
-/** Faixa "tocando agora" — vem do Saimo pela ponte local. */
-@Composable
-private fun AgoraNoSaimo(ligada: Boolean, estado: org.json.JSONObject?) {
-    val t = estado?.optJSONObject("tocando")
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        when {
-            !ligada -> Text(
-                "Conectando ao Saimo… (abra o Saimo na TV se não aparecer)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            t == null -> Text(
-                "Saimo conectado · tela: ${estado?.optString("tela").orEmpty()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            else -> {
-                val serie = t.optString("serie")
-                val titulo = if (serie.isNotEmpty()) serie else t.optString("titulo")
-                Text(titulo, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                val ep = t.optString("episodio")
-                if (serie.isNotEmpty() && ep.isNotEmpty()) {
-                    Text(ep, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                }
-                val dur = t.optInt("dur")
-                val pos = t.optInt("pos")
-                val status = when {
-                    t.optBoolean("aoVivo") -> "AO VIVO · fonte ${t.optInt("fonte")}/${t.optInt("fontes")}"
-                    t.optBoolean("pausado") -> "Pausado · ${mmss(pos)} / ${mmss(dur)}"
-                    else -> "${mmss(pos)} / ${mmss(dur)}"
-                }
-                Text(status, style = MaterialTheme.typography.bodySmall)
-                if (!t.optBoolean("aoVivo") && dur > 0) {
-                    LinearProgressIndicator(
-                        progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-    }
 }

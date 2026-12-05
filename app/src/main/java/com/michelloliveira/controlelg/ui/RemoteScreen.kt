@@ -1,5 +1,6 @@
 package com.michelloliveira.controlelg.ui
 
+import androidx.compose.material.icons.filled.ChevronRight
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -1181,7 +1182,7 @@ private fun SegmentCell(
     }
 }
 
-/** "Agora no Saimo": aparece com o Saimo na TV; toque abre os controles dele. */
+/** "Agora no Saimo": aparece com o Saimo na TV; toque abre o controle dele. */
 @Composable
 private fun SaimoAgoraCard(vm: AppViewModel) {
     val fg by vm.tv.foregroundApp.collectAsState()
@@ -1191,41 +1192,47 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
     val t = estado?.optJSONObject("tocando")
     val serie = t?.optString("serie").orEmpty()
     val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
-    val dur = t?.optInt("dur") ?: 0
-    val pos = t?.optInt("pos") ?: 0
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF161B24))
-            .clickable { vm.openSaimoSheet() }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val vivo = t?.optBoolean("aoVivo") == true
+    val detalhe = when {
+        !ligada -> "Conectando…"
+        t == null -> "Toque para controlar"
+        vivo -> "AO VIVO"
+        else -> "${mmss(t.optInt("pos"))} de ${mmss(t.optInt("dur"))}"
+    }
+    val cor by androidx.compose.animation.animateColorAsState(
+        if (ligada) Color(0xFF7DFFB3) else Color(0xFFF5C518),
+        androidx.compose.animation.core.tween(200, easing = EaseOut),
+        label = "saimoStatus",
+    )
+    PillButton(
+        onClick = { vm.openSaimoSheet() },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        heightDp = 60.dp,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                when {
-                    !ligada -> "Saimo · conectando…"
-                    titulo.isNotEmpty() -> titulo
-                    else -> "Saimo conectado"
-                },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                color = Color(0xFFE6EAF0),
-            )
-            if (t != null && !t.optBoolean("aoVivo") && dur > 0) {
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(cor, androidx.compose.foundation.shape.CircleShape))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (titulo.isNotEmpty()) titulo else "Saimo TV",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    color = Color(0xFFE6EAF0),
+                )
+                Text(
+                    detalhe,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (vivo) Color(0xFF7DFFB3) else Color(0xFF9AA3AE),
                 )
             }
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                contentDescription = "Abrir controle do Saimo",
+                tint = Color(0xFF9AA3AE),
+            )
         }
-        Text(
-            if (t != null && t.optBoolean("aoVivo")) "AO VIVO" else "CONTROLAR",
-            style = MaterialTheme.typography.labelSmall,
-            color = if (t != null && t.optBoolean("aoVivo")) Color(0xFF7DFFB3) else Color(0xFF8B9BB8),
-        )
     }
 }

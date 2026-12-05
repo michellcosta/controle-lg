@@ -1,5 +1,7 @@
 package com.michelloliveira.controlelg.ui
 
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.ui.graphics.Color
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -141,14 +143,22 @@ fun AppRoot(vm: AppViewModel) {
 
             // vitrine: busca / agora / jogos / minha lista (dados do Saimo pela ponte)
             if (showVitrine && connected) {
-                ModalBottomSheet(onDismissRequest = { vm.closeVitrine() }) {
+                ModalBottomSheet(
+                    onDismissRequest = { vm.closeVitrine() },
+                    containerColor = Color(0xFF0F131A),
+                    dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) },
+                ) {
                     VitrineContent(vm)
                 }
             }
 
             // sheet: ações do Saimo TV (canal, título, busca)
             if (showSaimoSheet && connected) {
-                ModalBottomSheet(onDismissRequest = { vm.closeSaimoSheet() }) {
+                ModalBottomSheet(
+                    onDismissRequest = { vm.closeSaimoSheet() },
+                    containerColor = Color(0xFF0F131A),
+                    dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) },
+                ) {
                     SaimoSheetContent(vm)
                 }
             }
