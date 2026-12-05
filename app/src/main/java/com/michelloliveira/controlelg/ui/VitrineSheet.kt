@@ -734,6 +734,12 @@ private fun AbaJogos(vm: AppViewModel) {
     }
 }
 
+/** A agenda manda o relógio de esportes de quarto sem os dois pontos ("0831'"): vira "08:31". Minuto de futebol fica como está. */
+private fun tempoLegivel(t: String): String {
+    val m = Regex("^(\\d{2})(\\d{2})'?$").matchEntire(t.trim()) ?: return t
+    return "${m.groupValues[1]}:${m.groupValues[2]}"
+}
+
 private val SEMANA = arrayOf("dom", "seg", "ter", "qua", "qui", "sex", "sáb")
 
 /** "21:30", "amanhã 16:00" ou "sáb 16:00". */
@@ -757,7 +763,7 @@ private fun CartaoJogo(j: JogoHoje, agora: Long, index: Int, onAbrir: () -> Unit
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (j.ligaLogo.isNotBlank()) Capa(j.ligaLogo, 20.dp, 20.dp, logo = true)
                 Text(j.liga, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, modifier = Modifier.weight(1f))
-                val selo = if (vivo) "AO VIVO" + if (j.resumo.isNotBlank()) " ${j.resumo}" else ""
+                val selo = if (vivo) "AO VIVO" + if (j.resumo.isNotBlank()) " ${tempoLegivel(j.resumo)}" else ""
                 else if (j.inicio > 0) quandoJogo(j.inicio, agora) else j.resumo
                 val forma = RoundedCornerShape(10.dp)
                 Box(
