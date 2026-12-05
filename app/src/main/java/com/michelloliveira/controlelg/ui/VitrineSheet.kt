@@ -132,7 +132,7 @@ fun VitrineContent(vm: AppViewModel) {
     }
 
     Column(
-        Modifier.fillMaxWidth().then(alturaMod).semPuxarSheet().padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().then(alturaMod).padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -163,7 +163,8 @@ fun VitrineContent(vm: AppViewModel) {
             else -> msg
         }
         if (aviso != null) Text(aviso, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
-        Box(Modifier.fillMaxSize()) {
+        // corpo: rola sem arrastar o card; o topo (título e abas) continua puxando o card
+        Box(Modifier.fillMaxSize().semPuxarSheet()) {
             when (if (temSaimo) aba else 1) {
                 1, 0 -> AbaBusca(vm, temSaimo)
                 2 -> AbaAoVivo(vm)

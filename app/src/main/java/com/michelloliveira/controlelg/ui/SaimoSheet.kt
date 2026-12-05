@@ -8,6 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -109,13 +112,22 @@ private val Ambar = Color(0xFFF5C518)
  * é consumida aqui, antes de chegar ao ModalBottomSheet. O card ainda fecha pela alça,
  * tocando fora ou pelo voltar.
  */
-internal fun Modifier.semPuxarSheet(): Modifier = this.nestedScroll(object : NestedScrollConnection {
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
-        Offset(0f, available.y)
+@Composable
+internal fun Modifier.semPuxarSheet(): Modifier {
+    val engole = rememberDraggableState { }
+    return this
+        .nestedScroll(remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                    Offset(0f, available.y)
 
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-        Velocity(0f, available.y)
-})
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                    Velocity(0f, available.y)
+            }
+        })
+        // arrasto em área que não rola (chips, espaços) também não leva o card junto
+        .draggable(engole, Orientation.Vertical)
+}
 
 /** Números sem "tremer" quando mudam (tabular). */
 private val Tabular = TextStyle(fontFeatureSettings = "tnum")
@@ -157,12 +169,18 @@ private fun SaimoHome(vm: AppViewModel) {
     val tocando = estado?.optJSONObject("tocando")
     var painel by remember { mutableStateOf<String?>(null) }
 
+    // O topo (título) fica parado: puxar por ali desce o card. O corpo só rola, nunca arrasta o card.
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+    if (painel == null) StaggerIn(0) { Cabecalho(ligada) }
     Column(
         Modifier
             .fillMaxWidth()
+            .weight(1f, fill = false)
             .semPuxarSheet()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -174,7 +192,6 @@ private fun SaimoHome(vm: AppViewModel) {
             PainelFaixas(vm) { painel = null }
             return@Column
         }
-        StaggerIn(0) { Cabecalho(ligada) }
         StaggerIn(1) { AgoraTocando(tocando, ligada) }
 
         if (tocando != null) {
@@ -246,6 +263,7 @@ private fun SaimoHome(vm: AppViewModel) {
         erro?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+    }
     }
 }
 
