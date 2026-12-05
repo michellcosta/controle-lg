@@ -398,7 +398,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     liga = it.optString("liga"),
                     estado = it.optString("estado"),
                     resumo = it.optString("resumo"),
-                    placar = if (it.isNull("placarCasa") || it.isNull("placarFora")) ""
+                    placar = if (it.isNull("placarCasa") || it.isNull("placarFora")) it.optString("placar")
                     else "${it.optInt("placarCasa")} x ${it.optInt("placarFora")}",
                     canal = it.optString("canal"),
                     inicio = it.optLong("inicio"),
