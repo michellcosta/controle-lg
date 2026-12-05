@@ -521,6 +521,8 @@ fun RemoteScreen(vm: AppViewModel) {
 
         Spacer(Modifier.height(14.dp))
 
+        SaimoAgoraCard(vm)
+
         // ------------------------------------------------- pílulas de apps
         val featured = remember(apps, featuredIds) { vm.featuredPills() }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1176,5 +1178,49 @@ private fun SegmentCell(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = Color.White.copy(alpha = tint),
         )
+    }
+}
+
+/** "Agora no Saimo": aparece com o Saimo na TV; toque abre os controles dele. */
+@Composable
+private fun SaimoAgoraCard(vm: AppViewModel) {
+    val fg by vm.tv.foregroundApp.collectAsState()
+    val ligada by vm.ponteConectada.collectAsState()
+    val estado by vm.saimoEstado.collectAsState()
+    if (fg != "com.saimo.tv" && !ligada) return
+    val t = estado?.optJSONObject("tocando")
+    val serie = t?.optString("serie").orEmpty()
+    val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
+    val dur = t?.optInt("dur") ?: 0
+    val pos = t?.optInt("pos") ?: 0
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF161B24))
+            .clickable { vm.openSaimoSheet() }
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("SAIMO TV · toque para controlar", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8B9BB8))
+        Text(
+            when {
+                !ligada -> "Conectando ao Saimo…"
+                titulo.isNotEmpty() -> titulo
+                else -> "Saimo conectado"
+            },
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            color = Color(0xFFE6EAF0),
+        )
+        if (t != null && !t.optBoolean("aoVivo") && dur > 0) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else if (t != null && t.optBoolean("aoVivo")) {
+            Text("AO VIVO", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7DFFB3))
+        }
     }
 }

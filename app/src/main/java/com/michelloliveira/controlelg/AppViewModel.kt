@@ -433,6 +433,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        // Saimo na frente da TV: liga a ponte sozinho (sem precisar abrir o sheet)
+        viewModelScope.launch {
+            tv.foregroundApp.collect { app ->
+                if (app == saimoAppId && tv.state.value is TvConnectionState.Connected) {
+                    delay(1500) // deixa o Saimo terminar de abrir antes de mandar o endereço
+                    if (tv.foregroundApp.value == saimoAppId) conectarPonte()
+                }
+            }
+        }
         // sessão do Lounge sobe junto se já pareado
         startLoungeIfPaired()
         // TV desvinculada do YouTube: volta para a tela de pareamento
