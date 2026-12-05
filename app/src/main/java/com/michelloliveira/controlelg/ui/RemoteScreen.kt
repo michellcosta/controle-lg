@@ -133,6 +133,7 @@ import com.michelloliveira.controlelg.ui.components.PressGlow
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.hapticTap
 import com.michelloliveira.controlelg.ui.components.pressHaptic
+import com.michelloliveira.controlelg.ui.components.pressSpec
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.EaseInOut
 import com.michelloliveira.controlelg.ui.theme.EaseOut
@@ -769,19 +770,22 @@ private fun BigDpad(
     var ultima by remember { mutableStateOf("UP") }
     val okSize = (size * 0.46f).coerceIn(80.dp, 124.dp)
 
+    // mesmo tempo e mesma curva dos outros botões (pressSpec): entra 90 ms, sai 200 ms
+    val arrowOn = zona != null && zona != "ENTER"
+    val okOn = zona == "ENTER"
     val realce by animateFloatAsState(
-        targetValue = if (zona != null && zona != "ENTER") 1f else 0f,
-        animationSpec = tween(110, easing = EaseOut),
+        targetValue = if (arrowOn) 1f else 0f,
+        animationSpec = pressSpec(arrowOn),
         label = "dpadRealce",
     )
     val okBrilho by animateFloatAsState(
-        targetValue = if (zona == "ENTER") 1f else 0f,
-        animationSpec = tween(110, easing = EaseOut),
+        targetValue = if (okOn) 1f else 0f,
+        animationSpec = pressSpec(okOn),
         label = "okBrilho",
     )
     val okEscala by animateFloatAsState(
-        targetValue = if (zona == "ENTER") 0.95f else 1f,
-        animationSpec = tween(110, easing = EaseOut),
+        targetValue = if (okOn) 0.94f else 1f,
+        animationSpec = pressSpec(okOn),
         label = "okEscala",
     )
 
@@ -845,7 +849,7 @@ private fun BigDpad(
                     else -> 225f
                 }
                 drawArc(
-                    color = Color.White.copy(alpha = 0.11f * realce),
+                    color = Color.White.copy(alpha = 0.22f * realce),
                     startAngle = inicio,
                     sweepAngle = 90f,
                     useCenter = true,
@@ -891,7 +895,7 @@ private fun BigDpad(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(Color.White.copy(alpha = 0.14f * okBrilho), CircleShape),
+                    .background(Color.White.copy(alpha = 0.35f * okBrilho), CircleShape),
             )
             Text(
                 "OK",
