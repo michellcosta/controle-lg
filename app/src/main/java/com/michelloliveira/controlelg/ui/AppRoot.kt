@@ -27,6 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -162,14 +167,35 @@ fun AppRoot(vm: AppViewModel) {
                             else if (valor == SheetValue.PartiallyExpanded) cheio = false
                         }
                 }
+                val escopo = rememberCoroutineScope()
+                val aba by vm.vitrineAba.collectAsState()
+                val detalhe by vm.vitrineDetalhe.collectAsState()
+                val temSaimo = rememberTemSaimo(vm)
+                // fora da home do card (buscar, ao vivo, jogos, lista, ficha)?
+                val telaInterna = detalhe != null || !temSaimo || aba != 0
+                // em tela cheia, as telas internas não descem com o dedo: só pelo voltar
+                val trava = cheio && telaInterna
+                val engole = rememberDraggableState { }
+                val travaArrasto = if (trava) Modifier.draggable(engole, Orientation.Vertical) else Modifier
                 ModalBottomSheet(
                     onDismissRequest = { vm.closeSaimoSheet() },
                     sheetState = estado,
                     containerColor = Color(0xFF0F131A),
-                    dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) },
+                    dragHandle = {
+                        Box(travaArrasto) { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) }
+                    },
                 ) {
+                    // Voltar desfaz uma etapa: ficha → tela anterior → home do card → tela cheia encolhe → fecha
+                    BackHandler {
+                        when {
+                            detalhe != null -> vm.vitrineFecharDetalhe()
+                            temSaimo && aba != 0 -> vm.vitrineAba.value = 0
+                            cheio -> escopo.launch { estado.partialExpand() }
+                            else -> vm.closeSaimoSheet()
+                        }
+                    }
                     CompositionLocalProvider(LocalCardCheio provides cheio) {
-                        SaimoSheetContent(vm)
+                        Box(travaArrasto) { SaimoSheetContent(vm) }
                     }
                 }
             }

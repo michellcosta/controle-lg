@@ -168,6 +168,8 @@ private fun SaimoHome(vm: AppViewModel) {
     val erro by vm.saimoError.collectAsState()
     val tocando = estado?.optJSONObject("tocando")
     var painel by remember { mutableStateOf<String?>(null) }
+    // voltar fecha primeiro o painel de episódios/faixas
+    androidx.activity.compose.BackHandler(enabled = painel != null) { painel = null }
 
     // O topo (título) fica parado: puxar por ali desce o card. O corpo só rola, nunca arrasta o card.
     Column(
