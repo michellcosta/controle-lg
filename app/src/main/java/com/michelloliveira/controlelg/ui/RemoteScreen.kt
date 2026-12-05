@@ -27,6 +27,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
+import androidx.compose.ui.graphics.drawscope.rotate as girar
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -744,113 +753,153 @@ private fun StatusDot(connected: Boolean, connecting: Boolean) {
 
 // ------------------------------------------------------------------ D-pad
 
-/** D-pad grande, 100% botões: setas dentro do círculo e OK central. */
+/**
+ * D-pad grande: o anel inteiro é o botão. O toque cai numa de 4 zonas (cima, baixo,
+ * esquerda, direita) pelo ângulo, então o alvo é o quadrante todo, não só a setinha.
+ * Segurar repete a seta (navegar em listas longas). O OK é o disco central.
+ */
 @Composable
 private fun BigDpad(
     size: androidx.compose.ui.unit.Dp,
     onButton: (String) -> Unit,
 ) {
+    val view = LocalView.current
+    val atual by rememberUpdatedState(onButton)
+    var zona by remember { mutableStateOf<String?>(null) }
+    var ultima by remember { mutableStateOf("UP") }
+    val okSize = (size * 0.46f).coerceIn(80.dp, 124.dp)
+
+    val realce by animateFloatAsState(
+        targetValue = if (zona != null && zona != "ENTER") 1f else 0f,
+        animationSpec = tween(110, easing = EaseOut),
+        label = "dpadRealce",
+    )
+    val okBrilho by animateFloatAsState(
+        targetValue = if (zona == "ENTER") 1f else 0f,
+        animationSpec = tween(110, easing = EaseOut),
+        label = "okBrilho",
+    )
+    val okEscala by animateFloatAsState(
+        targetValue = if (zona == "ENTER") 0.95f else 1f,
+        animationSpec = tween(110, easing = EaseOut),
+        label = "okEscala",
+    )
+
     Box(
         Modifier
             .size(size)
+            .semantics { contentDescription = "Direcional" }
             .background(
                 Brush.verticalGradient(listOf(Color(0xFF1E2531), Color(0xFF141922))),
                 CircleShape,
             )
-            .border(1.dp, Stroke, CircleShape),
+            .border(1.dp, Stroke, CircleShape)
+            .pointerInput(okSize) {
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                val rOk = okSize.toPx() / 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val d = down.position - c
+                    val z = when {
+                        d.getDistance() <= rOk -> "ENTER"
+                        abs(d.x) > abs(d.y) -> if (d.x > 0) "RIGHT" else "LEFT"
+                        else -> if (d.y > 0) "DOWN" else "UP"
+                    }
+                    down.consume()
+                    zona = z
+                    if (z != "ENTER") ultima = z
+                    view.hapticTap()
+                    atual(z)
+                    // segurar repete a seta (o OK não repete, para não confirmar em dobro)
+                    var espera = 380L
+                    while (true) {
+                        val ev = withTimeoutOrNull(espera) { awaitPointerEvent() }
+                        if (ev == null) {
+                            if (z != "ENTER") {
+                                view.hapticTap()
+                                atual(z)
+                            }
+                            espera = 120L
+                            continue
+                        }
+                        if (ev.changes.none { it.pressed }) break
+                        ev.changes.forEach { it.consume() }
+                    }
+                    zona = null
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "UP",
-            Modifier.align(Alignment.TopCenter).padding(top = 2.dp), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropDown, "DOWN",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "LEFT",
-            Modifier.align(Alignment.CenterStart).padding(start = 2.dp).rotate(-90f), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "RIGHT",
-            Modifier.align(Alignment.CenterEnd).padding(end = 2.dp).rotate(90f), onButton,
-        )
+        Canvas(Modifier.matchParentSize()) {
+            val w = this.size.width
+            val centro = Offset(w / 2f, this.size.height / 2f)
+            val raio = w / 2f
+            val rOk = okSize.toPx() / 2f
+
+            // quadrante pressionado acende (some com fade ao soltar)
+            if (realce > 0.01f) {
+                val inicio = when (ultima) {
+                    "RIGHT" -> -45f
+                    "DOWN" -> 45f
+                    "LEFT" -> 135f
+                    else -> 225f
+                }
+                drawArc(
+                    color = Color.White.copy(alpha = 0.11f * realce),
+                    startAngle = inicio,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(w, this.size.height),
+                )
+            }
+
+            // setas: chevron arredondado no meio do anel
+            val meio = (raio + rOk) / 2f
+            val braco = w * 0.05f
+            val grossura = w * 0.017f
+            listOf("UP" to 0f, "RIGHT" to 90f, "DOWN" to 180f, "LEFT" to 270f).forEach { (nome, graus) ->
+                val a = 0.6f + if (nome == ultima) 0.4f * realce else 0f
+                girar(graus, pivot = centro) {
+                    val y = centro.y - meio
+                    val chevron = Path().apply {
+                        moveTo(centro.x - braco, y + braco * 0.55f)
+                        lineTo(centro.x, y - braco * 0.55f)
+                        lineTo(centro.x + braco, y + braco * 0.55f)
+                    }
+                    drawPath(
+                        chevron,
+                        color = Color.White.copy(alpha = a),
+                        style = DrawStroke(width = grossura, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+        }
+
         // OK central
-        val okInteraction = remember { MutableInteractionSource() }
-        pressHaptic(okInteraction)
-        val okPressed by okInteraction.collectIsPressedAsState()
-        val okScale by animateFloatAsState(
-            targetValue = if (okPressed) 0.93f else 1f,
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-            label = "okScale",
-        )
         Box(
             Modifier
-                .size((size * 0.485f).coerceIn(84.dp, 128.dp))
+                .size(okSize)
                 .graphicsLayer {
-                    scaleX = okScale
-                    scaleY = okScale
+                    scaleX = okEscala
+                    scaleY = okEscala
                 }
                 .background(Color(0xFF242B36), CircleShape)
-                .border(1.dp, Stroke, CircleShape)
-                .clickable(
-                    interactionSource = okInteraction,
-                    indication = null,
-                ) { onButton("ENTER") },
+                .border(1.dp, Stroke, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            PressGlow(okInteraction, Modifier.matchParentSize(), maxAlpha = 0.35f, shape = CircleShape)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color.White.copy(alpha = 0.14f * okBrilho), CircleShape),
+            )
             Text(
                 "OK",
-                fontSize = 30.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
             )
         }
-    }
-}
-
-@Composable
-private fun DPadArrow(
-    icon: ImageVector,
-    name: String,
-    modifier: Modifier,
-    onButton: (String) -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    pressHaptic(interaction)
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.85f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-        label = "dpadScale",
-    )
-    val tint by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0.62f,
-        animationSpec = tween(120, easing = EaseOut),
-        label = "dpadTint",
-    )
-    Box(
-        modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-            ) { onButton(name) },
-        contentAlignment = Alignment.Center,
-    ) {
-        // halo branco no toque — o mesmo feedback visual dos outros botões
-        PressGlow(interaction, Modifier.size(44.dp), maxAlpha = 0.35f, shape = CircleShape)
-        Icon(
-            icon,
-            contentDescription = name,
-            tint = Color.White.copy(alpha = tint),
-            modifier = Modifier.size(30.dp),
-        )
     }
 }
 
