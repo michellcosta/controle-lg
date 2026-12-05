@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.michelloliveira.controlelg.ui.components.CircleButton
+import com.michelloliveira.controlelg.ui.components.PressGlow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -109,7 +110,7 @@ fun VitrineContent(vm: AppViewModel) {
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
     // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
-    val abas = listOf("Buscar", "Ao vivo", "Jogos", "Lista")
+    val abas = listOf("Buscar", "Ao vivo", "Jogos", "Favoritos")
     val cheio = LocalCardCheio.current
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val alturaMod = if (cheio) Modifier.fillMaxHeight() else Modifier.height(altura)
@@ -126,7 +127,7 @@ fun VitrineContent(vm: AppViewModel) {
     // carrega ao entrar na aba (e quando a ponte sobe)
     LaunchedEffect(aba) {
         when (aba) {
-            2 -> vm.vitrineCarregarCanais()
+            2 -> { vm.vitrineCarregarCanais(); vm.vitrineCarregarLista() }
             3 -> vm.vitrineCarregarJogos()
             4 -> vm.vitrineCarregarLista()
         }
@@ -202,6 +203,7 @@ private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit)
                     .clickable(interactionSource = interacao, indication = null) { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
+                PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(14.dp))
                 Text(nome, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
             }
         }
@@ -228,7 +230,7 @@ private fun Cartao(
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (onClick != null) Modifier.pressScale(interacao, 0.98f) else Modifier)
+                .then(if (onClick != null) Modifier.pressScale(interacao, 0.97f) else Modifier)
                 .background(buttonGradient(), forma)
                 .border(1.dp, Stroke, forma)
                 .then(
@@ -236,7 +238,10 @@ private fun Cartao(
                     else Modifier,
                 )
                 .padding(12.dp),
-        ) { content() }
+        ) {
+            content()
+            if (onClick != null) PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+        }
     }
 }
 
@@ -310,7 +315,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
             placeholder = { Text(if (temSaimo) "Filme, série, canal, vídeo ou app" else "Vídeo do YouTube ou app da TV", color = TextoSuave) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
             trailingIcon = {
-                IconButton(onClick = { ouvir() }) {
+                CircleButton(sizeDp = 38.dp, onClick = { ouvir() }, modifier = Modifier.padding(end = 6.dp)) {
                     Icon(Icons.Filled.Mic, contentDescription = "Buscar falando", tint = Texto)
                 }
             },
@@ -496,6 +501,7 @@ private fun CartaoContinuar(e: ItemEmAndamento, onClick: () -> Unit) {
     ) {
         Box {
             Capa(e.item.capa, 104.dp, 150.dp)
+            PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(10.dp))
             if (e.dur > 0) {
                 LinearProgressIndicator(
                     progress = { (e.pos.toFloat() / e.dur).coerceIn(0f, 1f) },
@@ -521,7 +527,10 @@ internal fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
             .clickable(interactionSource = interacao, indication = null, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Capa(it.capa, 104.dp, 150.dp)
+        Box {
+            Capa(it.capa, 104.dp, 150.dp)
+            PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(10.dp))
+        }
         Text(it.titulo, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 2)
     }
 }
@@ -535,7 +544,9 @@ private fun AbaAoVivo(vm: AppViewModel) {
     val canais by vm.vitrineCanais.collectAsState()
     val categorias by vm.vitrineCategorias.collectAsState()
     val carregando by vm.vitrineCarregando.collectAsState()
-    var cat by remember { mutableStateOf("No ar") }
+    var cat by remember { mutableStateOf("Favoritos") }
+    val favItens by vm.vitrineFavItens.collectAsState()
+    val favCanais = remember(favItens) { favItens.filter { it.tipo == "channel" } }
     var filtro by remember { mutableStateOf("") }
     val doGrupo = remember(canais, cat, filtro) {
         val t = filtro.trim().lowercase()
@@ -543,16 +554,32 @@ private fun AbaAoVivo(vm: AppViewModel) {
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { ChipVitrine("No ar", cat == "No ar") { cat = "No ar" } }
+            item { ChipVitrine("Favoritos", cat == "Favoritos") { cat = "Favoritos" } }
             item { ChipVitrine("Todos", cat == "Todos") { cat = "Todos" } }
             items(categorias.size) { i ->
                 val c = categorias[i]
                 ChipVitrine(c.nome, cat == c.nome) { cat = c.nome }
             }
         }
-        if (cat == "No ar") {
-            LaunchedEffect(Unit) { vm.vitrineCarregarAgora() }
-            AbaAgora(vm)
+        if (cat == "Favoritos") {
+            if (favCanais.isEmpty()) {
+                Vazio("Nenhum canal favorito ainda. Favorite um canal no Saimo e ele aparece aqui.")
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(favCanais.size) { i ->
+                        val c = favCanais[i]
+                        Cartao(onClick = { vm.saimoAbrirCanal(c.titulo) }, index = i) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Capa(c.capa, 48.dp, 48.dp, logo = true)
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
+                                    if (c.categoria.isNotBlank()) Text(c.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         } else if (canais.isEmpty()) {
             Vazio(if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o Saimo na TV e tente de novo.")
         } else {
@@ -606,11 +633,11 @@ internal fun ChipVitrine(texto: String, ativa: Boolean, onClick: () -> Unit) {
             .clip(forma)
             .background(fundo, forma)
             .border(1.dp, Stroke, forma)
-            .clickable(interactionSource = interacao, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
+        PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp))
     }
 }
 
@@ -854,7 +881,7 @@ private fun AbaLista(vm: AppViewModel) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(emAndamento.size) { i ->
                             val e = emAndamento[i]
-                            CartaoContinuar(e) { abrirItem(vm, e.item) }
+                            CartaoContinuar(e) { vm.saimoRetomar(e) }
                         }
                     }
                 }
@@ -879,14 +906,20 @@ private fun AbaLista(vm: AppViewModel) {
             }
         }
         if (favItens.isNotEmpty()) {
-            item { Secao("Minha lista") }
-            items(favItens.size) { i ->
-                val it = favItens[i]
-                Cartao(onClick = { abrirItem(vm, it) }, index = i + 1) { LinhaItem(it) }
+            // organizados por categoria (canais, filmes e séries trazem a sua; sem ela, o tipo)
+            val grupos = favItens.groupBy { f ->
+                f.categoria.ifBlank { when (f.tipo) { "movie" -> "Filmes"; "series" -> "Séries"; else -> "Canais" } }
+            }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            grupos.forEach { (categoria, itens) ->
+                item(key = "cat-$categoria") { Secao(categoria) }
+                items(itens.size, key = { "fav-$categoria-${itens[it].titulo}" }) { i ->
+                    val it = itens[i]
+                    Cartao(onClick = { abrirItem(vm, it) }, index = i + 1) { LinhaItem(it) }
+                }
             }
         } else if (favoritos.isNotEmpty()) {
             // TV mais antiga (sem capas): ainda mostra os nomes
-            item { Secao("Minha lista") }
+            item { Secao("Favoritos") }
             items(favoritos.size) { i ->
                 val nome = favoritos[i]
                 Cartao(onClick = { vm.vitrineAbrirDetalhe(ItemVitrine(nome, "series", 0, "", "", "")) }, index = i + 1) {

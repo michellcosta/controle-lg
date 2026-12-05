@@ -592,7 +592,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saimoCanalAnterior() = saimoOrdem("canalAnterior", "Canal anterior")
     fun saimoProximaFonte() = saimoOrdem("proximaFonte", "Trocando de fonte")
     fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
-    fun saimoContinuar() = saimoOrdem("continuar", "Continuar assistindo")
+    fun saimoContinuar() {
+        saimoOrdem("continuar", "Continuar assistindo")
+        voltarParaHomeDoSaimo()
+    }
+
+    /** Retoma o título onde parou; os controles do player aparecem na home do card. */
+    fun saimoRetomar(e: ItemEmAndamento) {
+        saimoOrdem("assistir", "Continuar \"${e.item.titulo}\"") {
+            put("titulo", e.item.titulo)
+            put("tipo", e.item.tipo)
+            put("retomar", true)
+            if (e.temporada > 0) { put("temporada", e.temporada); put("episodio", e.episodio) }
+        }
+        voltarParaHomeDoSaimo()
+    }
+
+    private fun voltarParaHomeDoSaimo() {
+        vitrineFecharDetalhe()
+        vitrineAba.value = 0
+        showSaimoSheet.value = true
+    }
 
     // ---- Episódios e faixas (Saimo 2.1.8+): lista e escolha pelo celular -----
 

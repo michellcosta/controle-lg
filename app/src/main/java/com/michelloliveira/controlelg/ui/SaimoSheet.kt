@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
+import com.michelloliveira.controlelg.ui.components.PressGlow
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.EpisodioTv
@@ -595,11 +596,11 @@ private fun Selo(texto: String, ativa: Boolean, onClick: () -> Unit) {
             .clip(forma)
             .background(fundo, forma)
             .border(1.dp, Stroke, forma)
-            .clickable(interactionSource = interacao, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1)
+        PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+        Text(texto, style = MaterialTheme.typography.labelLarge, color = cor, maxLines = 1, modifier = Modifier.padding(horizontal = 16.dp))
     }
 }
 
