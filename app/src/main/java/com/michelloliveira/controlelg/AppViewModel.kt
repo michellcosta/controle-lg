@@ -216,6 +216,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineJogos = MutableStateFlow<List<JogoHoje>>(emptyList())
     val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
     val vitrineContinuar = MutableStateFlow<ContinuarAssistindo?>(null)
+    val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
+    val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
+    /** Aba aberta no Catálogo: 0 Início, 1 Buscar, 2 Agora, 3 Jogos, 4 Lista. */
+    val vitrineAba = MutableStateFlow(0)
     val vitrineCarregando = MutableStateFlow(false)
     val vitrineMsg = MutableStateFlow<String?>(null)
     private var buscaJob: kotlinx.coroutines.Job? = null
@@ -236,12 +240,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showVitrine.value = true
         vitrineMsg.value = null
         vitrineEscutar.value = escutar
+        if (escutar) vitrineAba.value = 1 // falar abre direto na busca
     }
 
     /** Abre a busca universal já com o texto e roda tudo (Saimo, YouTube e apps). */
     fun abrirBuscaUniversal(texto: String) {
         vitrineTexto.value = texto
         openVitrine()
+        vitrineAba.value = 1
         vitrineBuscar(texto, completo = true)
     }
 
@@ -311,6 +317,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun itemVitrineDe(it: JSONObject) = ItemVitrine(
+        titulo = it.optString("titulo"),
+        tipo = it.optString("tipo"),
+        ano = it.optInt("ano"),
+        capa = it.optString("capa"),
+        sinopse = it.optString("sinopse"),
+        categoria = it.optString("categoria"),
+    )
+
+    /** Aba Início: o que está em alta, lançamentos e gêneros — as mesmas fileiras da TV. */
+    fun vitrineCarregarDescobrir() {
+        viewModelScope.launch {
+            val r = perguntar("descobrir") ?: return@launch
+            vitrineFilas.value = r.optJSONArray("filas").mapObjs { f ->
+                FilaVitrine(f.optString("titulo"), f.optJSONArray("itens").mapObjs { itemVitrineDe(it) })
+            }
+            vitrineContinuar.value = r.optJSONObject("continuar")?.let {
+                ContinuarAssistindo(it.optString("titulo"), it.optInt("pos"), it.optInt("dur"), it.optString("capa"))
+            }
+        }
+    }
+
+    /** Marca ou desmarca o favorito na TV (a lista de favoritos é dela) e já reflete aqui. */
+    fun vitrineMarcarFavorito(d: DetalheTv, ligar: Boolean) {
+        saimoOrdem("marcarFavorito", if (ligar) "Adicionado à lista" else "Removido da lista") {
+            put("titulo", d.titulo)
+            put("ligar", ligar)
+        }
+        vitrineDetalhe.value = vitrineDetalhe.value?.takeIf { it.titulo == d.titulo }?.copy(favorito = ligar) ?: vitrineDetalhe.value
+        vitrineFavoritos.value = if (ligar) (vitrineFavoritos.value + d.titulo).distinct() else vitrineFavoritos.value - d.titulo
+        vitrineFavItens.value = if (ligar) {
+            if (vitrineFavItens.value.any { it.titulo == d.titulo }) vitrineFavItens.value
+            else vitrineFavItens.value + ItemVitrine(d.titulo, d.tipo, d.ano, d.capa, d.sinopse.take(280), "")
+        } else vitrineFavItens.value.filter { it.titulo != d.titulo }
+    }
+
     fun vitrineCarregarAgora() {
         viewModelScope.launch {
             val r = perguntar("agora", JSONObject().put("limite", 24)) ?: return@launch
@@ -351,6 +393,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             vitrineFavoritos.value = r.optJSONArray("favoritos")?.let { a ->
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
             } ?: emptyList()
+            vitrineFavItens.value = r.optJSONArray("itens").mapObjs { itemVitrineDe(it) }
             vitrineContinuar.value = r.optJSONObject("continuar")?.let {
                 ContinuarAssistindo(
                     titulo = it.optString("titulo"),
@@ -396,6 +439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     generos = r.optString("generos"),
                     nota = r.optDouble("nota", 0.0),
                     classificacao = r.optString("classificacao"),
+                    favorito = r.optBoolean("favorito"),
                     audios = r.optJSONArray("audios")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
                     fontes = r.optInt("fontes"),
                     episodios = r.optJSONArray("episodios").mapObjs {
@@ -1187,6 +1231,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
+data class FilaVitrine(val titulo: String, val itens: List<ItemVitrine>)
+
 data class ItemVitrine(
     val titulo: String,
     val tipo: String, // "movie", "series" ou "channel"
@@ -1224,6 +1270,7 @@ data class DetalheTv(
     val generos: String = "",
     val nota: Double = 0.0,
     val classificacao: String = "",
+    val favorito: Boolean = false,
     val audios: List<String> = emptyList(),
     val fontes: Int = 0,
     val episodios: List<EpisodioTv> = emptyList(),

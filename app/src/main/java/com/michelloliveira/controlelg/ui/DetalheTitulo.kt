@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,7 +82,19 @@ fun DetalheContent(vm: AppViewModel, d: DetalheTv) {
             Text(
                 if (ehSerie) "Série" else "Filme",
                 style = MaterialTheme.typography.titleLarge, color = Texto,
+                modifier = Modifier.weight(1f),
             )
+            // adiciona/retira da Minha lista (que mora na TV)
+            Box(Modifier.semantics { contentDescription = if (d.favorito) "Remover da minha lista" else "Adicionar à minha lista" }) {
+                CircleButton(sizeDp = 44.dp, onClick = { vm.vitrineMarcarFavorito(d, !d.favorito) }) {
+                    Icon(
+                        if (d.favorito) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        null,
+                        tint = if (d.favorito) Color(0xFFF5C518) else Texto,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
         LazyColumn(
             Modifier.fillMaxSize(),

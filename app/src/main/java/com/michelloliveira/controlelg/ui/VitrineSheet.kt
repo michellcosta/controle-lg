@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,12 +83,12 @@ fun VitrineContent(vm: AppViewModel) {
     val ligada by vm.ponteConectada.collectAsState()
     val carregando by vm.vitrineCarregando.collectAsState()
     val msg by vm.vitrineMsg.collectAsState()
-    var aba by remember { mutableIntStateOf(0) }
+    val aba by vm.vitrineAba.collectAsState()
     val apps by vm.apps.collectAsState()
     val fg by vm.tv.foregroundApp.collectAsState()
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
-    val abas = listOf("Buscar", "Agora", "Jogos", "Lista")
+    val abas = listOf("Início", "Buscar", "Agora", "Jogos", "Lista")
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val detalhe by vm.vitrineDetalhe.collectAsState()
 
@@ -101,9 +103,10 @@ fun VitrineContent(vm: AppViewModel) {
     // carrega ao entrar na aba (e quando a ponte sobe)
     LaunchedEffect(aba) {
         when (aba) {
-            1 -> vm.vitrineCarregarAgora()
-            2 -> vm.vitrineCarregarJogos()
-            3 -> vm.vitrineCarregarLista()
+            0 -> vm.vitrineCarregarDescobrir()
+            2 -> vm.vitrineCarregarAgora()
+            3 -> vm.vitrineCarregarJogos()
+            4 -> vm.vitrineCarregarLista()
         }
     }
 
@@ -112,7 +115,7 @@ fun VitrineContent(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(if (temSaimo) "Catálogo" else "Buscar", style = MaterialTheme.typography.titleLarge, color = Texto)
-        if (temSaimo) Abas(abas, aba) { aba = it }
+        if (temSaimo) Abas(abas, aba) { vm.vitrineAba.value = it }
         // faixa fixa de 3dp: o conteúdo não pula quando o carregamento liga/desliga
         Box(Modifier.fillMaxWidth().height(3.dp)) {
             if (carregando) LinearProgressIndicator(
@@ -127,10 +130,11 @@ fun VitrineContent(vm: AppViewModel) {
         }
         if (aviso != null) Text(aviso, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
         Box(Modifier.fillMaxSize()) {
-            when (if (temSaimo) aba else 0) {
-                0 -> AbaBusca(vm, temSaimo)
-                1 -> AbaAgora(vm)
-                2 -> AbaJogos(vm)
+            when (if (temSaimo) aba else 1) {
+                0 -> AbaInicio(vm)
+                1 -> AbaBusca(vm, temSaimo)
+                2 -> AbaAgora(vm)
+                3 -> AbaJogos(vm)
                 else -> AbaLista(vm)
             }
         }
@@ -381,6 +385,68 @@ private fun LinhaItem(it: ItemVitrine) {
     }
 }
 
+/** Início: continuar assistindo e as fileiras da TV (em alta, lançamentos, gêneros) em capas. */
+@Composable
+private fun AbaInicio(vm: AppViewModel) {
+    val filas by vm.vitrineFilas.collectAsState()
+    val continuar by vm.vitrineContinuar.collectAsState()
+    val carregando by vm.vitrineCarregando.collectAsState()
+    if (filas.isEmpty() && continuar == null) {
+        Vazio(if (carregando) "Carregando o que está em alta…" else "Nada para mostrar ainda. Abra o Saimo na TV e tente de novo.")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        continuar?.let { c ->
+            item {
+                Cartao(onClick = { vm.saimoContinuar() }, index = 0) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Continuar assistindo", style = MaterialTheme.typography.labelMedium, color = TextoSuave)
+                        Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
+                        if (c.dur > 0) {
+                            LinearProgressIndicator(
+                                progress = { (c.pos.toFloat() / c.dur).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(3.dp),
+                                color = Color.White,
+                                trackColor = Color(0x1AFFFFFF),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        items(filas.size) { fi ->
+            val fila = filas[fi]
+            StaggerIn(fi.coerceAtMost(4)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Secao(fila.titulo)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(fila.itens.size) { ii ->
+                            val it = fila.itens[ii]
+                            PosterCard(it) { abrirItem(vm, it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Capa em pé com o título embaixo, para as fileiras horizontais. */
+@Composable
+private fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
+    val interacao = remember { MutableInteractionSource() }
+    Column(
+        Modifier
+            .width(104.dp)
+            .pressScale(interacao, 0.96f)
+            .clickable(interactionSource = interacao, indication = null, onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Capa(it.capa, 104.dp, 150.dp)
+        Text(it.titulo, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 2)
+    }
+}
+
 @Composable
 private fun AbaAgora(vm: AppViewModel) {
     val canais by vm.vitrineAgora.collectAsState()
@@ -456,7 +522,8 @@ private fun AbaJogos(vm: AppViewModel) {
 private fun AbaLista(vm: AppViewModel) {
     val favoritos by vm.vitrineFavoritos.collectAsState()
     val continuar by vm.vitrineContinuar.collectAsState()
-    if (continuar == null && favoritos.isEmpty()) {
+    val favItens by vm.vitrineFavItens.collectAsState()
+    if (continuar == null && favoritos.isEmpty() && favItens.isEmpty()) {
         Vazio("Nada por aqui ainda. Favorite algo no Saimo ou comece um filme.")
         return
     }
@@ -480,8 +547,15 @@ private fun AbaLista(vm: AppViewModel) {
                 }
             }
         }
-        if (favoritos.isNotEmpty()) {
-            item { Text("Favoritos", style = MaterialTheme.typography.labelMedium, color = TextoSuave, modifier = Modifier.padding(top = 6.dp)) }
+        if (favItens.isNotEmpty()) {
+            item { Secao("Minha lista") }
+            items(favItens.size) { i ->
+                val it = favItens[i]
+                Cartao(onClick = { abrirItem(vm, it) }, index = i + 1) { LinhaItem(it) }
+            }
+        } else if (favoritos.isNotEmpty()) {
+            // TV mais antiga (sem capas): ainda mostra os nomes
+            item { Secao("Minha lista") }
             items(favoritos.size) { i ->
                 val nome = favoritos[i]
                 Cartao(onClick = { vm.vitrineAbrirDetalhe(ItemVitrine(nome, "series", 0, "", "", "")) }, index = i + 1) {
