@@ -17,8 +17,8 @@ import okhttp3.WebSocketListener
  */
 class PointerClient(private val http: OkHttpClient) {
 
-    private var ws: WebSocket? = null
-    private var path: String? = null
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var path: String? = null
 
     suspend fun ensureConnected(socketPath: String): Boolean {
         if (ws != null && path == socketPath) return true
@@ -35,35 +35,33 @@ class PointerClient(private val http: OkHttpClient) {
                 opened.complete(false)
                 ws = null
             }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                // TV fechou o socket (ex.: tela apagada): não está mais conectado —
+                // sem isso isConnected() continuava true e os botões "sumiam"
+                ws = null
+            }
         })
         return withTimeoutOrNull(6000) { opened.await() } ?: false
     }
 
     fun isConnected(): Boolean = ws != null
 
-    private fun send(frame: String) {
-        ws?.send(frame)
-    }
+    /** Envia um frame; devolve false se não há socket aberto */
+    private fun send(frame: String): Boolean = ws?.send(frame) ?: false
 
     /** Mover o cursor. down=true = botão pressionado (arrastar) */
-    fun move(dx: Int, dy: Int, down: Boolean = false) {
+    fun move(dx: Int, dy: Int, down: Boolean = false): Boolean =
         send("type:move\ndx:$dx\ndy:$dy\ndown:${if (down) 1 else 0}\n\n")
-    }
 
     /** Clique (equivale a OK) */
-    fun click() {
-        send("type:click\n\n")
-    }
+    fun click(): Boolean = send("type:click\n\n")
 
     /** Rolar (dois dedos) */
-    fun scroll(dx: Int, dy: Int) {
-        send("type:scroll\ndx:$dx\ndy:$dy\n\n")
-    }
+    fun scroll(dx: Int, dy: Int): Boolean = send("type:scroll\ndx:$dx\ndy:$dy\n\n")
 
     /** Botão físico virtual: UP, DOWN, LEFT, RIGHT, ENTER, BACK, HOME, QMENU, RED, GREEN, ... */
-    fun button(name: String) {
-        send("type:button\nname:$name\n\n")
-    }
+    fun button(name: String): Boolean = send("type:button\nname:$name\n\n")
 
     fun close() {
         ws?.close(1000, "bye")

@@ -23,8 +23,8 @@ import java.io.IOException
  * release do repositório GitHub configurado (em Ajustes) e, se houver
  * código de versão maior, baixa e instala via PackageInstaller.
  *
- * Formato da tag da release: vX.Y.Z — o segmento final (Z) é comparado com
- * o versionCode instalado; anexe o `app-release.apk` como asset.
+ * Formato da tag da release: vX.Y.Z — o código (X*10000+Y*100+Z) é comparado
+ * com o versionCode instalado; anexe o `app-release.apk` como asset.
  */
 object Updates {
 
@@ -174,18 +174,37 @@ object Updates {
         update { State(available = _state.value.available, error = message) }
     }
 
-    /** Lê a release: versão da tag (vX.Y.Z) e link do .apk anexado. */
+    /** Lê a release: versão da tag (vX.Y.Z), código (X*10000+Y*100+Z) e o .apk anexado. */
     private fun parse(o: JSONObject): Release? {
-        val version = o.optString("tag_name").removePrefix("v")
-        val code = version.substringAfterLast('.').toLongOrNull() ?: return null
-        var url = o.optString("html_url")
+        val tag = o.optString("tag_name")
+        val version = tag.removePrefix("v")
+        val code = tagCode(tag) ?: return null
+        var url: String? = null
         val assets = o.optJSONArray("assets")
         if (assets != null) {
             for (i in 0 until assets.length()) {
                 val a = assets.optJSONObject(i) ?: continue
-                if (a.optString("name").endsWith(".apk")) url = a.optString("browser_download_url")
+                if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
+                    url = a.optString("browser_download_url")
+                    break
+                }
             }
         }
+        // sem asset .apk NÃO instala: cair para html_url baixaria uma página HTML
+        url ?: return null
         return Release(version, code, url)
+    }
+
+    /**
+     * vX.Y.Z → X*10000 + Y*100 + Z. O esquema antigo usava só o último número
+     * (v1.1.0 virava código 0 e nunca atualizava); este compara qualquer
+     * versão nova com a instalada.
+     */
+    private fun tagCode(tag: String): Long? {
+        val p = tag.removePrefix("v").split('.')
+        val major = p.getOrNull(0)?.toLongOrNull() ?: return null
+        val minor = p.getOrNull(1)?.toLongOrNull() ?: 0L
+        val patch = p.getOrNull(2)?.toLongOrNull() ?: 0L
+        return major * 10_000 + minor * 100 + patch
     }
 }

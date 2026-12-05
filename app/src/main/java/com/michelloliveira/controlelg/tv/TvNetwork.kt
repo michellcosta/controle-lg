@@ -9,10 +9,12 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * Cliente HTTP único do app: aceita o certificado self-signed da TV
- * (portas 3001/3000), com keepalive para o WebSocket não ser derrubado.
- * Usado tanto pelo protocolo SSAP quanto pelo Coil (ícones dos apps —
- * que vêm em https://IP:3001/... com o mesmo certificado).
+ * Clientes HTTP do app:
+ * - [client]: aceita o certificado self-signed da TV (portas 3001/3000) e é
+ *   USADO SÓ PARA A TV — SSAP/WebSocket, ponteiro e o Coil (ícones dos apps,
+ *   que vêm em https://IP:3001/... com o mesmo certificado).
+ * - [internet]: TLS normal, para Google/GitHub/YouTube — nunca aceita
+ *   certificado inválido (tráfego externo continua protegido em Wi-Fi pública).
  */
 object TvNetwork {
 
@@ -38,6 +40,14 @@ object TvNetwork {
                 sslSocketFactory(sslContext.socketFactory, trustAllTrustManager)
             }
             .hostnameVerifier { _, _ -> true } // certificado self-signed da TV
+            .build()
+    }
+
+    /** Cliente validado para serviços de internet (nunca trust-all). */
+    val internet: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 }

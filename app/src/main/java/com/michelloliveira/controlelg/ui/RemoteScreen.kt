@@ -1,5 +1,6 @@
 package com.michelloliveira.controlelg.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -102,6 +104,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,6 +166,26 @@ fun RemoteScreen(vm: AppViewModel) {
     }
 
     var volumeSheet by remember { mutableStateOf(false) }
+    var confirmPowerOff by remember { mutableStateOf(false) }
+
+    // desligar pede confirmação — um toque acidental no botão vermelho não
+    // pode apagar a TV (com criança em casa, sempre acontece)
+    if (confirmPowerOff) {
+        AlertDialog(
+            onDismissRequest = { confirmPowerOff = false },
+            title = { Text("Desligar a TV?") },
+            text = { Text("A TV será desligada agora.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmPowerOff = false
+                    vm.powerOff()
+                }) { Text("Desligar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPowerOff = false }) { Text("Cancelar") }
+            },
+        )
+    }
 
     // dimensionamento responsivo: D-pad e círculos crescem/encolhem com a tela
     BoxWithConstraints(
@@ -199,7 +223,7 @@ fun RemoteScreen(vm: AppViewModel) {
                     .clickable(
                         interactionSource = powerInteraction,
                         indication = null,
-                    ) { vm.powerOff() },
+                    ) { confirmPowerOff = true },
                 contentAlignment = Alignment.Center,
             ) {
                 PressGlow(powerInteraction, Modifier.matchParentSize(), maxAlpha = 0.5f, shape = CircleShape)
@@ -297,7 +321,12 @@ fun RemoteScreen(vm: AppViewModel) {
                         "Ex.: “patrulha canina no saimo” ou “notícias do flamengo no youtube”",
                     )
                 }
-                speechLauncher.launch(intent)
+                try {
+                    speechLauncher.launch(intent)
+                } catch (_: ActivityNotFoundException) {
+                    // celular sem app de reconhecimento de voz (crashava aqui)
+                    vm.voiceStatus.value = "Nenhum serviço de voz instalado neste celular"
+                }
             }) {
                 Icon(
                     Icons.Filled.Mic,
@@ -537,10 +566,10 @@ fun RemoteScreen(vm: AppViewModel) {
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
         ) {
-            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp)) { vm.sendButton("RED") }
-            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp)) { vm.sendButton("GREEN") }
-            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp)) { vm.sendButton("YELLOW") }
-            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp)) { vm.sendButton("BLUE") }
+            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp), desc = "Botão vermelho") { vm.sendButton("RED") }
+            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp), desc = "Botão verde") { vm.sendButton("GREEN") }
+            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp), desc = "Botão amarelo") { vm.sendButton("YELLOW") }
+            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp), desc = "Botão azul") { vm.sendButton("BLUE") }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -811,6 +840,8 @@ private fun DPadArrow(
             ) { onButton(name) },
         contentAlignment = Alignment.Center,
     ) {
+        // halo branco no toque — o mesmo feedback visual dos outros botões
+        PressGlow(interaction, Modifier.size(44.dp), maxAlpha = 0.35f, shape = CircleShape)
         Icon(
             icon,
             contentDescription = name,
@@ -824,11 +855,17 @@ private fun DPadArrow(
 
 /** Pílula colorida (botões coloridos do controle) */
 @Composable
-private fun ColorPill(color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ColorPill(
+    color: Color,
+    modifier: Modifier = Modifier,
+    desc: String = "Botão colorido",
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
+            .semantics { contentDescription = desc }
             .pressScale(interaction, 0.93f)
             .background(color, shape)
             .border(1.dp, Stroke, shape)
@@ -904,7 +941,7 @@ private fun TouchpadSurface(
         label = "hintAlpha",
     )
 
-    // move o cursor: acumulado enviado a cada 40ms
+    // move o cursor: acumulado enviado a cada 40ms (25 Hz — cursor fluido)
     // TOUCH_SENSITIVITY: fator de velocidade do cursor (0.5 = metade do dedo)
     LaunchedEffect(Unit) {
         while (true) {
@@ -921,7 +958,6 @@ private fun TouchpadSurface(
                 moveAcc[0] = 0f
                 moveAcc[1] = 0f
             }
-            delay(20)
         }
     }
 

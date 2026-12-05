@@ -121,6 +121,15 @@ object Lounge {
     private val ofs = AtomicInteger(0)
     private val gen = AtomicInteger(0)
 
+    /** long-poll em andamento — cancelado no stop() para não ficar pendurado */
+    @Volatile private var pollCall: okhttp3.Call? = null
+
+    /** token recusado N vezes seguidas = TV desvinculada */
+    private var authFails = 0
+
+    /** true quando a TV foi desvinculada (loop parou de tentar) */
+    val unlinked = MutableStateFlow(false)
+
     /** timestamp do último loungeStatus recebido (confirmação da TV) */
     @Volatile var lastLoungeStatusMs: Long = 0
         private set
@@ -129,12 +138,17 @@ object Lounge {
 
     fun start(target: Screen) {
         screen = target
+        unlinked.value = false
+        authFails = 0
         job?.cancel()
         job = scope.launch { loop() }
     }
 
     fun stop() {
+        gen.incrementAndGet() // invalida loops/polls em andamento
         job?.cancel()
+        pollCall?.cancel() // long-poll aberto não pode ficar pendurado
+        pollCall = null
         sid = null
         gsessionId = null
         connected.value = false
@@ -157,12 +171,21 @@ object Lounge {
                     }
                     bind(target, g)
                     connected.value = true
+                    authFails = 0
                     backoff = 1500L
                     longPoll(target, g)
                     sid = null
                     connected.value = false
                 } catch (_: AuthException) {
                     connected.value = false
+                    authFails++
+                    // token recusado repetidas vezes = TV desvinculada:
+                    // para o loop em vez de tentar para sempre
+                    if (authFails >= 3) {
+                        Log.w(TAG, "token recusado $authFails vezes — TV desvinculada")
+                        unlinked.value = true
+                        return
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "sessão: ${e.javaClass.simpleName} ${e.message}")
                     sid = null
@@ -194,6 +217,7 @@ object Lounge {
             gsessionId = null
             lastEventId = 0
             rid.set(1)
+            ofs.set(0) // sessão nova: sequência de comandos recomeça do zero
             val url = "$BASE/bc/bind?RID=${rid.getAndIncrement()}&VER=8&CVER=1&auth_failure_option=send_error"
             val form = FormBody.Builder()
                 .add("app", "web")
@@ -242,6 +266,7 @@ object Lounge {
                     .addQueryParameter("TYPE", "xmlhttp")
                     .build()
             val call = pollHttp.newCall(Request.Builder().url(url).yt().get().build())
+            pollCall = call
             try {
                 call.execute().use { resp ->
                     when (resp.code) {
@@ -260,6 +285,8 @@ object Lounge {
                 }
             } catch (_: SocketTimeoutException) {
                 // nada recebido por um tempo: escuta de novo
+            } finally {
+                if (pollCall === call) pollCall = null
             }
         }
 
@@ -318,9 +345,6 @@ object Lounge {
             }
             if (retry && allowRetry) sendCommand(name, params, false)
         }
-
-        private fun toHttpUrlSafe(): okhttp3.HttpUrl =
-            okhttp3.HttpUrl.Builder().scheme("https").host("www.youtube.com").build()
 
         /** Lê o formato "BrowserChannel": tamanho + array JSON de eventos. */
         private suspend fun parseChunks(

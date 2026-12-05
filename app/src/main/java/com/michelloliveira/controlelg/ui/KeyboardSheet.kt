@@ -152,7 +152,15 @@ fun KeyboardSheet(
                 }
             ),
             trailingIcon = {
-                IconButton(onClick = { buzz(); onDelete(1) }, enabled = connected) {
+                IconButton(
+                    onClick = {
+                        buzz()
+                        // o texto local acompanha o apagado na TV (sem dessincronizar)
+                        if (text.isNotEmpty()) text = text.dropLast(1)
+                        onDelete(1)
+                    },
+                    enabled = connected,
+                ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = "Apagar 1 letra na TV",

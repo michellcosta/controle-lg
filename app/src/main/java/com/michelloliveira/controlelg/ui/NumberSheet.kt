@@ -20,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.ui.components.pressScale
@@ -49,7 +51,7 @@ fun NumberSheetContent(vm: AppViewModel) {
             NumberKey("1", Modifier.weight(1f)) { vm.sendButton("1") }
             NumberKey("2", Modifier.weight(1f)) { vm.sendButton("2") }
             NumberKey("3", Modifier.weight(1f)) { vm.sendButton("3") }
-            ColorKey(Color(0xFFE5484D), Modifier.weight(1f)) { vm.sendButton("RED") }
+            ColorKey(Color(0xFFE5484D), Modifier.weight(1f), desc = "Botão vermelho") { vm.sendButton("RED") }
         }
         // fileira 2: 4 5 6 + verde
         Row(
@@ -60,7 +62,7 @@ fun NumberSheetContent(vm: AppViewModel) {
             NumberKey("4", Modifier.weight(1f)) { vm.sendButton("4") }
             NumberKey("5", Modifier.weight(1f)) { vm.sendButton("5") }
             NumberKey("6", Modifier.weight(1f)) { vm.sendButton("6") }
-            ColorKey(Color(0xFF3DBE5B), Modifier.weight(1f)) { vm.sendButton("GREEN") }
+            ColorKey(Color(0xFF3DBE5B), Modifier.weight(1f), desc = "Botão verde") { vm.sendButton("GREEN") }
         }
         // fileira 3: 7 8 9 + amarelo
         Row(
@@ -71,7 +73,7 @@ fun NumberSheetContent(vm: AppViewModel) {
             NumberKey("7", Modifier.weight(1f)) { vm.sendButton("7") }
             NumberKey("8", Modifier.weight(1f)) { vm.sendButton("8") }
             NumberKey("9", Modifier.weight(1f)) { vm.sendButton("9") }
-            ColorKey(Color(0xFFF5C518), Modifier.weight(1f)) { vm.sendButton("YELLOW") }
+            ColorKey(Color(0xFFF5C518), Modifier.weight(1f), desc = "Botão amarelo") { vm.sendButton("YELLOW") }
         }
         // fileira 4: 0 centralizado + azul
         Row(
@@ -82,7 +84,7 @@ fun NumberSheetContent(vm: AppViewModel) {
             Spacer(Modifier.weight(1f))
             NumberKey("0", Modifier.weight(1f)) { vm.sendButton("0") }
             Spacer(Modifier.weight(1f))
-            ColorKey(Color(0xFF4E7CF6), Modifier.weight(1f)) { vm.sendButton("BLUE") }
+            ColorKey(Color(0xFF4E7CF6), Modifier.weight(1f), desc = "Botão azul") { vm.sendButton("BLUE") }
         }
     }
 }
@@ -94,6 +96,7 @@ private fun NumberKey(label: String, modifier: Modifier = Modifier, onClick: () 
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier
+            .semantics { contentDescription = "Tecla $label" }
             .height(58.dp)
             .pressScale(interaction, 0.93f)
             .background(buttonGradient(), shape)
@@ -115,11 +118,12 @@ private fun NumberKey(label: String, modifier: Modifier = Modifier, onClick: () 
 
 /** Tecla colorida: mesmo tamanho e formato, preenchida com a cor */
 @Composable
-private fun ColorKey(color: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ColorKey(color: Color, modifier: Modifier = Modifier, desc: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier
+            .semantics { contentDescription = desc }
             .height(58.dp)
             .pressScale(interaction, 0.93f)
             .background(color, shape)

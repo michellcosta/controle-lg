@@ -133,16 +133,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showSaimoSheet.value = false
     }
 
-    /** Executa uma ordem no Saimo; avisa na home se o app não estiver instalado */
+    /** Executa uma ordem no Saimo; avisa na home E no sheet se o app não estiver instalado */
     private fun saimoExec(params: JSONObject, okMsg: String? = null) = launchTv {
         val r = tv.launchSaimo(params)
         val falhou = r == null ||
             r.has("errorText") ||
             (r.has("returnValue") && !r.optBoolean("returnValue"))
-        voiceStatus.value = if (falhou) {
-            "Saimo TV não instalada nesta TV"
+        if (falhou) {
+            saimoError.value = "Saimo TV não instalada nesta TV"
+            voiceStatus.value = "Saimo TV não instalada nesta TV"
         } else {
-            okMsg ?: "Comando enviado ao Saimo"
+            saimoError.value = null
+            voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
         }
     }
 
@@ -189,10 +191,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             tv.state.collect { s ->
                 if (s is TvConnectionState.Connected && apps.value.isEmpty()) loadApps()
+                // conexão caiu: fecha overlays dependentes da TV — sem
+                // "fantasmas" que reaparecem ao reconectar e sem sheet
+                // aberto por cima da tela de conexão
+                if (s is TvConnectionState.Disconnected || s is TvConnectionState.Failed) {
+                    keyboardSheet.value = false
+                    numberSheet.value = false
+                    showApps.value = false
+                    showSettings.value = false
+                    showAppPicker.value = false
+                    showSaimoSheet.value = false
+                }
             }
         }
         // sessão do Lounge sobe junto se já pareado
         startLoungeIfPaired()
+        // TV desvinculada do YouTube: volta para a tela de pareamento
+        viewModelScope.launch {
+            lounge.unlinked.collect { if (it) ytPaired.value = false }
+        }
     }
 
     private fun startLoungeIfPaired() {
@@ -213,7 +230,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ytError.value = null
             try {
                 withContext(Dispatchers.IO) {
-                    val s = Lounge.pairWithCode(TvNetwork.client, code)
+                    val s = Lounge.pairWithCode(TvNetwork.internet, code)
                     repo.ytScreenId = s.screenId
                     repo.ytToken = s.loungeToken
                     repo.ytName = s.name
@@ -346,7 +363,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
                 val req = okhttp3.Request.Builder().url(url).build()
                 withContext(Dispatchers.IO) {
-                    TvNetwork.client.newCall(req).execute().use { resp ->
+                    TvNetwork.internet.newCall(req).execute().use { resp ->
                         val body = resp.body?.string() ?: ""
                         if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
                         val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
@@ -454,8 +471,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun findAppByName(nome: String): TvApp? {
         val alvo = nome.lowercase().trim()
+        // compara SÓ com o título do app — o id (com.webos.app...) tem termos
+        // genéricos ("app", "webos") que casavam com qualquer fala de 3+ letras
         return apps.value.firstOrNull { app ->
-            val chave = app.title.lowercase() + " " + app.id.lowercase()
+            val chave = app.title.lowercase()
             chave.contains(alvo) || alvo.split(" ").any { it.length > 2 && chave.contains(it) }
         }
     }
@@ -473,63 +492,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------- atualizações
 
-    val updateRepo = MutableStateFlow(repo.updateRepo ?: "")
     val updatesState = Updates.state
-
-    fun setUpdateRepo(v: String) {
-        updateRepo.value = v
-        repo.updateRepo = v
-    }
 
     fun checkUpdates() {
         viewModelScope.launch {
             try {
-                Updates.check(getApplication(), TvNetwork.client, updateRepo.value.ifBlank { null })
+                Updates.check(getApplication(), TvNetwork.internet, UPDATE_REPO)
             } catch (_: Exception) {
                 // erro já exposto em updatesState
             }
         }
     }
 
-    fun installUpdate() = Updates.install(getApplication(), TvNetwork.client)
+    fun installUpdate() = Updates.install(getApplication(), TvNetwork.internet)
 
     fun installedVersion(): String = Updates.installedName(getApplication())
-
-    init {
-        if (repo.hasSavedTv) connectToSaved()
-        // ao conectar, carrega apps (pílulas Netflix/YouTube/Prime + grid)
-        viewModelScope.launch {
-            tv.state.collect { s ->
-                if (s is TvConnectionState.Connected && apps.value.isEmpty()) loadApps()
-            }
-        }
-        // sessão do Lounge sobe junto se já pareado
-        startLoungeIfPaired()
-    }
 
     // ------------------------------------------------------------- conexão
 
     /**
-     * Chamado quando o usuário volta para o app: se a conexão morreu em
-     * segundo plano, sonda a TV rapidinho (2s) antes de conectar — sem
-     * spinner contra uma TV desligada.
+     * Chamado quando o usuário volta para o app:
+     * - Connected: valida com ping curto — detecta socket zumbi que voltou
+     *   do segundo plano e reconecta sem spinner
+     * - Disconnected/Failed: reconecta se a TV responder na rede (2s de sonda,
+     *   sem spinner contra TV desligada)
+     * - Connecting/pareamento em curso: não mexe
      */
     fun onAppResume() {
         if (!repo.hasSavedTv) return
         if (waking.value) return
         val state = tv.state.value
-        if (state is TvConnectionState.Connected ||
-            state is TvConnectionState.Connecting ||
+        if (state is TvConnectionState.Connecting ||
             state is TvConnectionState.WaitingPin ||
             state is TvConnectionState.WaitingPairing
         ) return
-        val ip = repo.tvIp ?: return
-        viewModelScope.launch {
-            if (tv.probeAlive(ip)) {
-                tv.connect(ip)
-            }
-            // TV morta: permanece em "TV desligada", sem ruído
-        }
+        viewModelScope.launch { tv.ensureAlive() }
     }
 
     fun connectToSaved() {
@@ -570,6 +567,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun cancelWaking() {
         wakingCancelled = true
+        // derruba a tentativa de conexão em andamento — o cancelamento é
+        // imediato, não espera o fim do ciclo atual
+        tv.disconnect()
     }
 
     /**
@@ -706,5 +706,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun launchTv(block: suspend () -> Unit) {
         if (tv.state.value !is TvConnectionState.Connected) return
         viewModelScope.launch { block() }
+    }
+
+    companion object {
+        /** repositório das releases — o atualizador consulta releases/latest daqui */
+        private const val UPDATE_REPO = "michellcosta/controle-lg"
     }
 }

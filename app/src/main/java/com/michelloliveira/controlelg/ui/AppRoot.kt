@@ -55,13 +55,14 @@ fun AppRoot(vm: AppViewModel) {
     val context = LocalContext.current
     var showExitDialog by remember { mutableStateOf(false) }
 
-    // botão voltar do Android: fecha overlays antes de sair;
-    // na home, pergunta se quer sair do app
+    // botão voltar do Android: o handler registrado POR ÚLTIMO tem prioridade,
+    // então o "sair" vem primeiro e os overlays por cima — assim o Voltar
+    // fecha o overlay aberto antes de perguntar se quer sair
+    BackHandler(enabled = connected && !showExitDialog) { showExitDialog = true }
     BackHandler(enabled = showYouTube) { vm.toggleYouTubeOverlay() }
     BackHandler(enabled = showAppPicker) { vm.closeAppPicker() }
     BackHandler(enabled = showApps) { vm.closeAppsOverlay() }
     BackHandler(enabled = showSettings) { vm.closeSettingsOverlay() }
-    BackHandler(enabled = connected && !showExitDialog) { showExitDialog = true }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         // respeita barra de status e barra de gestos (targetSdk 35 desenha

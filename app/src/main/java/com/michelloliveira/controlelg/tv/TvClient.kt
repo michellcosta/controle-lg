@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -62,13 +64,16 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
     private val pending = ConcurrentHashMap<String, CompletableDeferred<JSONObject>>()
     private val subscriptions = ConcurrentHashMap<String, (JSONObject) -> Unit>()
 
-    private var ws: WebSocket? = null
-    private var manualClose = false
-    private var registered = CompletableDeferred<Boolean>()
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var manualClose = false
+    @Volatile private var registered = CompletableDeferred<Boolean>()
     private var reconnectJob: kotlinx.coroutines.Job? = null
 
     /** identifica a sessão atual: callbacks de sockets velhos são ignorados */
-    private var sessionId = 0
+    @Volatile private var sessionId = 0
+
+    /** serializa as conexões — init, powerOn, resume e reconexão não correm em paralelo */
+    private val connectMutex = Mutex()
 
     /** ciclos extras de auto-retry após falha de conexão (evita loop infinito) */
     private var autoRetryCycles = 0
@@ -104,7 +109,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     // ---------------------------------------------------------------- conexão
 
-    suspend fun connect(ip: String) {
+    suspend fun connect(ip: String) = connectMutex.withLock {
         // NÃO cancela reconnectJob aqui: o próprio job de reconexão chama
         // connect() — cancelá-lo mataria a tentativa em andamento (bug do
         // "conectando... e não volta"). Quem cancela é scheduleReconnect().
@@ -156,12 +161,12 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
             if (opened == null) {
                 // se o powerOn cancelou (disconnect) durante esta tentativa,
                 // respeita: não sobrescreve o estado "TV desligada" com Failed
-                if (manualClose) return
+                if (manualClose) return@withLock
                 if (repo.isPaired) {
                     // TV já pareada que não responde = está desligada/dormindo.
                     // Sem tela de erro: volta para "TV desligada" com o Ligar.
                     state.value = TvConnectionState.Disconnected
-                    return
+                    return@withLock
                 }
                 state.value = TvConnectionState.Failed(
                     "TV não respondeu em $ip (portas 3001/3000). Verifique se a TV está ligada e na mesma Wi-Fi."
@@ -172,7 +177,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                     autoRetryCycles++
                     scheduleReconnect()
                 }
-                return
+                return@withLock
             }
             ws = opened
             // modo PIN só quando não há chave salva (com chave, o registro é silencioso)
@@ -180,7 +185,8 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                 pairingMode = if (repo.clientKey.isNullOrEmpty() && tryPin) "PIN" else "PROMPT"
             )
             val paired = withTimeoutOrNull(PAIRING_TIMEOUT_MS) { registered.await() } ?: false
-            if (paired) return // Connected já foi definido pelo onRegistered
+            if (manualClose) return@withLock // desconectaram no meio do pareamento
+            if (paired) return@withLock // Connected já foi definido pelo onRegistered
 
             when {
                 // TV recusou o certificado assinado: reconecta com manifest sem assinatura
@@ -202,7 +208,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                         "Tempo esgotado: digite o código exibido na TV e tente novamente."
                     )
                     closeSocket()
-                    return
+                    return@withLock
                 }
 
                 state.value is TvConnectionState.WaitingPairing -> {
@@ -210,7 +216,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                         "Tempo esgotado: aceite o pareamento na tela da TV e tente novamente."
                     )
                     closeSocket()
-                    return
+                    return@withLock
                 }
 
                 else -> {
@@ -226,7 +232,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                             TvConnectionState.Failed("A TV fechou a conexão durante o registro.")
                     }
                     closeSocket()
-                    return
+                    return@withLock
                 }
             }
         }
@@ -265,7 +271,16 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         ws = null
         pointer.close()
         pointerPath = null
+        failPending()
+        registered.complete(false) // acorda connect() esperando o pareamento
         registered = CompletableDeferred()
+    }
+
+    /** Libera chamadas/inscrições pendentes quando o socket cai (sem esperar timeout) */
+    private fun failPending() {
+        pending.values.forEach { it.cancel() }
+        pending.clear()
+        subscriptions.clear()
     }
 
     /**
@@ -307,6 +322,8 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         ws = null
         pointer.close()
         pointerPath = null
+        failPending()
+        registered.complete(false)
         if (state.value != TvConnectionState.Disconnected) {
             state.value = TvConnectionState.Disconnected
         }
@@ -349,6 +366,8 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         ws = null
         pointer.close()
         pointerPath = null
+        failPending()
+        registered.complete(false)
         registered = CompletableDeferred()
     }
 
@@ -491,22 +510,24 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     // ---------------------------------------------------------------- comandos
 
-    /** Requisição SSAP simples; devolve o payload ou null */
-    suspend fun call(uri: String, payload: JSONObject = JSONObject()): JSONObject? {
+    /**
+     * Requisição SSAP simples; devolve o payload ou null.
+     * Timeout NÃO derruba o socket: uma chamada lenta (ex.: listLaunchPoints
+     * em Wi-Fi fraca) não pode matar a conexão — socket morto é detectado
+     * pelo ping do OkHttp (10s) e pelo ensureAlive() ao voltar pro app.
+     */
+    suspend fun call(
+        uri: String,
+        payload: JSONObject = JSONObject(),
+        timeoutMs: Long = 10000,
+    ): JSONObject? {
         val socket = ws ?: return null
         val id = "req-${counter.incrementAndGet()}"
         val deferred = CompletableDeferred<JSONObject>()
         pending[id] = deferred
         socket.send(requestMessage("request", uri, payload, id))
         return try {
-            val result = withTimeoutOrNull(15000) { deferred.await() }
-            if (result == null && state.value is TvConnectionState.Connected) {
-                // timeout sem resposta com estado "Conectado": socket zumbi —
-                // derruba e dispara a reconexão com sonda
-                Log.w(TAG, "call $uri sem resposta — socket aparentemente morto")
-                onSocketDead(sessionId)
-            }
-            result
+            withTimeoutOrNull(timeoutMs) { deferred.await() }
         } catch (_: Exception) {
             null
         } finally {
@@ -570,8 +591,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     suspend fun button(name: String): Boolean {
         if (!ensurePointerSocket()) return false
-        pointer.button(name)
-        return true
+        return pointer.button(name)
     }
 
     suspend fun powerOff() {
@@ -625,7 +645,11 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         launchApp("com.saimo.tv", params)
 
     suspend fun listApps(): List<TvApp> {
-        val r = call("ssap://com.webos.applicationManager/listLaunchPoints") ?: return emptyList()
+        // listLaunchPoints pode ser lento em TV com muitos apps / Wi-Fi fraca
+        val r = call(
+            "ssap://com.webos.applicationManager/listLaunchPoints",
+            timeoutMs = 30000,
+        ) ?: return emptyList()
         val arr = r.optJSONArray("launchPoints") ?: return emptyList()
         val ip = repo.tvIp
         val apps = (0 until arr.length()).mapNotNull { i ->
@@ -642,6 +666,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
                 ?.let { raw ->
                     when {
                         raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                        ip == null -> null // sem IP conhecido não há URL montável
                         raw.startsWith("/") -> "http://$ip:3000$raw"
                         else -> "http://$ip:3000/$raw"
                     }
@@ -664,7 +689,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
     }
 
     suspend fun listChannels(): List<TvChannel> {
-        val r = call("ssap://tv/getChannelList") ?: return emptyList()
+        val r = call("ssap://tv/getChannelList", timeoutMs = 30000) ?: return emptyList()
         val arr = r.optJSONArray("channelList") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null

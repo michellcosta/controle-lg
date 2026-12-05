@@ -191,7 +191,12 @@ private fun VoiceSearchSection(vm: AppViewModel) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale o que procurar no YouTube")
             }
-            speechLauncher.launch(intent)
+            try {
+                speechLauncher.launch(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                // celular sem app de reconhecimento de voz (crashava aqui)
+                vm.ytError.value = "Nenhum serviço de voz instalado neste celular"
+            }
         },
         modifier = Modifier.fillMaxWidth(),
     ) {

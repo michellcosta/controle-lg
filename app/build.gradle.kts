@@ -5,6 +5,7 @@ plugins {
 }
 
 // chave da YouTube Data API vem do local.properties (fora do git)
+import java.io.File
 import java.util.Properties
 
 val localProps = Properties().apply {
@@ -21,16 +22,24 @@ android {
         applicationId = "com.michelloliveira.controlelg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.5"
+        versionCode = 10006
+        versionName = "1.0.6"
         buildConfigField("String", "YT_API_KEY", "\"$ytApiKey\"")
     }
 
     signingConfigs {
         create("release") {
             // assina o release com a chave de debug: permite atualizar por cima
-            // do app já pareado nos celulares, sem perder TV/YouTube vinculados
-            storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+            // do app já pareado nos celulares, sem perder TV/YouTube vinculados.
+            // A chave tem backup em ~/keystores/ (fora de .android, que é
+            // apagado sem cerimônia) — sem esse backup, perder o arquivo
+            // significa nunca mais poder atualizar os apps instalados.
+            storeFile = file(
+                listOf(
+                    System.getProperty("user.home") + "/keystores/controle-lg-debug.keystore",
+                    System.getProperty("user.home") + "/.android/debug.keystore",
+                ).first { File(it).exists() },
+            )
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"

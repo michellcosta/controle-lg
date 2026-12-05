@@ -66,7 +66,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 "• Configurações → Geral → Sistema → Configurações adicionais → " +
                 "Inicialização rápida (Quick Start+) = Ativado\n" +
                 "• Se houver a opção “Mobile TV On” / “Ligar via Wi-Fi”, deixe ativada " +
-                "(Geral → Dispositivos externos? depende do modelo).\n\n" +
+                "(o nome e o menu variam conforme o modelo).\n\n" +
                 "Com o Quick Start+ ativo, a TV acorda pelo Wake-on-LAN em segundos. " +
                 "Em desligamento profundo (deep sleep) nenhuma app consegue ligá-la pela rede.",
             style = MaterialTheme.typography.bodyMedium,
