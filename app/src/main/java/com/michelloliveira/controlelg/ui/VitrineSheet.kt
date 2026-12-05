@@ -356,7 +356,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
 }
 
 @Composable
-private fun Secao(texto: String) {
+internal fun Secao(texto: String) {
     Text(texto, style = MaterialTheme.typography.labelMedium, color = TextoSuave, modifier = Modifier.padding(top = 4.dp))
 }
 
@@ -433,7 +433,7 @@ private fun AbaInicio(vm: AppViewModel) {
 
 /** Capa em pé com o título embaixo, para as fileiras horizontais. */
 @Composable
-private fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
+internal fun PosterCard(it: ItemVitrine, onClick: () -> Unit) {
     val interacao = remember { MutableInteractionSource() }
     Column(
         Modifier

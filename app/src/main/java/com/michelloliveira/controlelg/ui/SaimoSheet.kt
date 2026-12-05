@@ -153,7 +153,31 @@ fun SaimoSheetContent(vm: AppViewModel) {
             }
         }
 
-        StaggerIn(4) {
+        // Início do catálogo aqui mesmo: o que está em alta, sem abrir outra tela
+        val filas by vm.vitrineFilas.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(ligada) { if (ligada) vm.vitrineCarregarDescobrir() }
+        if (filas.isNotEmpty()) {
+            StaggerIn(4) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    filas.take(3).forEach { fila ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Secao(fila.titulo)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(fila.itens) { item ->
+                                    PosterCard(item) {
+                                        vm.closeSaimoSheet()
+                                        vm.openVitrine()
+                                        vm.vitrineAbrirDetalhe(item)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        StaggerIn(5) {
             PillButton(
                 onClick = { vm.closeSaimoSheet(); vm.openVitrine() },
                 modifier = Modifier.fillMaxWidth(),
