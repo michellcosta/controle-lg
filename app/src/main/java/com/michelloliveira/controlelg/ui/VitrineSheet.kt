@@ -407,22 +407,27 @@ private fun AbaInicio(vm: AppViewModel) {
         Vazio(if (carregando) "Carregando o que está em alta…" else "Nada para mostrar ainda. Abra o Saimo na TV e tente de novo.")
         return
     }
-    // On Demand: Tudo, só Filmes ou só Séries (as fileiras ficam só com o tipo escolhido)
-    var tipoSel by remember { mutableIntStateOf(0) }
-    val filtradas = remember(filas, tipoSel) {
-        if (tipoSel == 0) filas else {
-            val tipo = if (tipoSel == 1) "movie" else "series"
-            filas.map { f -> FilaVitrine(f.titulo, f.itens.filter { it.tipo == tipo }) }.filter { it.itens.size >= 3 }
+    // On Demand: Tudo ou uma categoria da TV (cada uma traz as próprias fileiras)
+    val secoes by vm.vitrineSecoes.collectAsState()
+    val cats = listOf("Tudo" to "", "Filmes" to "filmes", "Séries" to "series", "Animes" to "animes", "Doramas" to "doramas", "Novelas" to "novelas", "Kids" to "kids", "Novelinhas" to "novelinhas")
+    var sel by remember { mutableStateOf("") }
+    LaunchedEffect(sel) { if (sel.isNotEmpty() && sel != "novelinhas" && secoes[sel] == null) vm.vitrineCarregarSecao(sel) }
+    val filtradas = if (sel.isEmpty()) filas else (secoes[sel] ?: emptyList())
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(cats.size) { i ->
+            val (nome, chave) = cats[i]
+            ChipVitrine(nome, sel == chave) {
+                if (chave == "novelinhas") vm.saimoAbrirSecao("novelinhas", "Novelinhas") else sel = chave
+            }
         }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChipVitrine("Tudo", tipoSel == 0) { tipoSel = 0 }
-        ChipVitrine("Filmes", tipoSel == 1) { tipoSel = 1 }
-        ChipVitrine("Séries", tipoSel == 2) { tipoSel = 2 }
+    if (sel.isNotEmpty() && filtradas.isEmpty()) {
+        Vazio(if (carregando) "Carregando ${cats.first { it.second == sel }.first}…" else "Nada para mostrar nesta categoria ainda.")
+        return@Column
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        continuar?.let { c ->
+        continuar?.takeIf { sel.isEmpty() }?.let { c ->
             item {
                 Cartao(onClick = { vm.saimoContinuar() }, index = 0) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

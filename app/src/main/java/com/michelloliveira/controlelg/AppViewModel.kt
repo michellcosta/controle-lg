@@ -221,6 +221,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Filmes e séries com ponto guardado na TV (Saimo 2.1.17+), mais recentes primeiro. */
     val vitrineContinuarLista = MutableStateFlow<List<ItemEmAndamento>>(emptyList())
     val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
+    /** On Demand por categoria (filmes, series, animes, doramas, novelas, kids): fileiras da TV. */
+    val vitrineSecoes = MutableStateFlow<Map<String, List<FilaVitrine>>>(emptyMap())
     val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
     val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
     val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
@@ -362,6 +364,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             vitrineContinuar.value = r.optJSONObject("continuar")?.let {
                 ContinuarAssistindo(it.optString("titulo"), it.optInt("pos"), it.optInt("dur"), it.optString("capa"))
             }
+        }
+    }
+
+    fun vitrineCarregarSecao(kind: String) {
+        viewModelScope.launch {
+            val r = perguntar("secao", JSONObject().put("kind", kind)) ?: return@launch
+            val filas = r.optJSONArray("filas").mapObjs { f ->
+                FilaVitrine(f.optString("titulo"), f.optJSONArray("itens").mapObjs { itemVitrineDe(it) })
+            }
+            vitrineSecoes.value = vitrineSecoes.value + (kind to filas)
         }
     }
 
