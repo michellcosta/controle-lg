@@ -432,14 +432,15 @@ fun RemoteScreen(vm: AppViewModel) {
                         onClick = { vm.pointerClick() },
                     )
                 } else {
-                    Box(
+                    // o círculo se ajusta ao espaço que sobrou (nunca vira oval)
+                    BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
                             .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         BigDpad(
-                            size = dpadSize.coerceAtMost(maxH * 0.8f),
+                            size = minOf(dpadSize.coerceAtMost(maxH * 0.8f), maxHeight, maxWidth),
                             onButton = { vm.sendButton(it) },
                         )
                     }
@@ -522,7 +523,6 @@ fun RemoteScreen(vm: AppViewModel) {
         Spacer(Modifier.height(14.dp))
 
         SaimoAgoraCard(vm)
-
         // ------------------------------------------------- pílulas de apps
         val featured = remember(apps, featuredIds) { vm.featuredPills() }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1193,34 +1193,39 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
     val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
     val dur = t?.optInt("dur") ?: 0
     val pos = t?.optInt("pos") ?: 0
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF161B24))
             .clickable { vm.openSaimoSheet() }
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("SAIMO TV · toque para controlar", style = MaterialTheme.typography.labelSmall, color = Color(0xFF8B9BB8))
-        Text(
-            when {
-                !ligada -> "Conectando ao Saimo…"
-                titulo.isNotEmpty() -> titulo
-                else -> "Saimo conectado"
-            },
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            color = Color(0xFFE6EAF0),
-        )
-        if (t != null && !t.optBoolean("aoVivo") && dur > 0) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                when {
+                    !ligada -> "Saimo · conectando…"
+                    titulo.isNotEmpty() -> titulo
+                    else -> "Saimo conectado"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                color = Color(0xFFE6EAF0),
             )
-        } else if (t != null && t.optBoolean("aoVivo")) {
-            Text("AO VIVO", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7DFFB3))
+            if (t != null && !t.optBoolean("aoVivo") && dur > 0) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { (pos.toFloat() / dur).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
+        Text(
+            if (t != null && t.optBoolean("aoVivo")) "AO VIVO" else "CONTROLAR",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (t != null && t.optBoolean("aoVivo")) Color(0xFF7DFFB3) else Color(0xFF8B9BB8),
+        )
     }
 }
