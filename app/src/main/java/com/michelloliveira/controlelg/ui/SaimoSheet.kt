@@ -228,7 +228,12 @@ private fun AgoraTocando(t: JSONObject?, ligada: Boolean) {
         val serie = t.optString("serie")
         val titulo = serie.ifEmpty { t.optString("titulo") }
         val vivo = t.optBoolean("aoVivo")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // altura fixa: sem a etiqueta a linha tinha altura 0, e o "PAUSADO" empurrava tudo para baixo
+        Row(
+            Modifier.height(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (vivo) Etiqueta("AO VIVO", Mint)
             else if (t.optBoolean("pausado")) Etiqueta("PAUSADO", Ambar)
         }
