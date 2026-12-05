@@ -61,6 +61,7 @@ import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.CanalAgora
 import com.michelloliveira.controlelg.FilaVitrine
 import com.michelloliveira.controlelg.ItemVitrine
+import com.michelloliveira.controlelg.JogoHoje
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.EaseOut
@@ -588,76 +589,157 @@ private fun LinhaCanal(c: CanalAgora) {
     }
 }
 
+private val REGRAS_ESPORTE = listOf(
+    Regex("\\b(volei|voleibol|volleyball|superliga|vnl)\\b") to "Vôlei",
+    Regex("\\b(futsal|lnf)\\b") to "Futsal",
+    Regex("\\b(nba|nbb|wnba|basquete|basketball|euroleague|euroliga|fiba|ncaab|ncaaw|acb|lnb)\\b") to "Basquete",
+    Regex("\\b(nfl|futebol americano|ncaaf|college football)\\b") to "Futebol americano",
+    Regex("\\b(ufc|mma|boxe|boxing|pfl|bellator|luta|lutas|wwe)\\b") to "Lutas",
+    Regex("\\b(formula|f1|f2|f3|motogp|nascar|stock car|indy|indycar|rally|wec|automobilismo)\\b") to "Automobilismo",
+    Regex("\\b(atp|wta|tenis|tennis|wimbledon|roland garros|copa davis|davis cup)\\b") to "Tênis",
+    Regex("\\b(nhl|hoquei|hockey)\\b") to "Hóquei",
+    Regex("\\b(mlb|beisebol|baseball)\\b") to "Beisebol",
+    Regex("\\b(handebol|handball)\\b") to "Handebol",
+    Regex("\\b(golfe|golf|pga|lpga)\\b") to "Golfe",
+    Regex("\\b(rugby)\\b") to "Rúgbi",
+)
+
+/** A agenda não diz o esporte: sai do campeonato e dos times (o que não se reconhece é futebol). */
+private fun esporteDe(j: JogoHoje): String {
+    val t = java.text.Normalizer.normalize("${j.liga} ${j.casa} ${j.fora}", java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
+    return REGRAS_ESPORTE.firstOrNull { it.first.containsMatchIn(t) }?.second ?: "Futebol"
+}
+
+private fun campeonatoDe(j: JogoHoje) = j.liga.trim().ifBlank { "Outros" }
+
+private const val HORA_MS = 3_600_000L
+private val GRUPOS_JOGOS = listOf("Ao vivo agora", "Começa em breve", "Hoje mais tarde", "Amanhã", "Próximos dias")
+
+private fun diaDe(t: Long): Int {
+    val c = java.util.Calendar.getInstance()
+    c.timeInMillis = t
+    return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+}
+
+private fun aoVivoJogo(j: JogoHoje, agora: Long) =
+    j.estado == "in" || (j.estado != "post" && j.inicio > 0 && agora >= j.inicio && agora <= (if (j.fim > 0) j.fim else j.inicio + 2 * HORA_MS))
+
+private fun acabouJogo(j: JogoHoje, agora: Long) =
+    j.estado == "post" || (j.inicio > 0 && agora > (if (j.fim > 0) j.fim else j.inicio + 2 * HORA_MS))
+
 @Composable
 private fun AbaJogos(vm: AppViewModel) {
     val jogos by vm.vitrineJogos.collectAsState()
-    val hora = remember { SimpleDateFormat("HH:mm", Locale("pt", "BR")) }
+    var esporte by remember { mutableStateOf<String?>(null) }
+    var campeonato by remember { mutableStateOf<String?>(null) }
     if (jogos.isEmpty()) {
-        Vazio("Carregando os jogos…")
+        Vazio("Buscando os jogos…")
         return
     }
-    // fileiras por horário, como no app Android do Saimo: ao vivo agora, em breve, hoje, amanhã
-    val grupos = remember(jogos) {
-        val agora = System.currentTimeMillis()
-        fun diaDe(t: Long): Int {
-            val c = java.util.Calendar.getInstance()
-            c.timeInMillis = t
-            return c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
-        }
-        val hoje = diaDe(agora)
-        val amanha = diaDe(agora + 24L * 3600 * 1000)
-        val ordem = listOf("Ao vivo agora", "Em breve", "Hoje", "Amanhã", "Depois", "Encerrados")
-        val mapa = jogos.groupBy { j ->
-            when {
-                j.estado == "in" -> "Ao vivo agora"
-                j.estado == "post" -> "Encerrados"
-                j.inicio <= 0 -> "Hoje"
-                j.inicio - agora in 0..(3L * 3600 * 1000) -> "Em breve"
-                diaDe(j.inicio) <= hoje -> "Hoje"
-                diaDe(j.inicio) == amanha -> "Amanhã"
-                else -> "Depois"
-            }
-        }
-        ordem.mapNotNull { k -> mapa[k]?.sortedBy { it.inicio }?.let { k to it } }
+    val agora = remember(jogos) { System.currentTimeMillis() }
+    // jogo que já acabou não aparece, como no site
+    val abertos = remember(jogos) { jogos.filter { !acabouJogo(it, agora) } }
+    val esportes = remember(abertos) {
+        abertos.groupingBy { esporteDe(it) }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        var n = 0
-        grupos.forEach { (titulo, lista) ->
-            item(key = "t_$titulo") { Secao(titulo) }
-            items(lista.size, key = { "${titulo}_${lista[it].casa}_${lista[it].fora}_${lista[it].inicio}" }) { i ->
-                val j = lista[i]
-                CartaoJogo(j, hora, index = n + i) { if (j.canal.isNotBlank()) vm.saimoAbrirCanal(j.canal) }
+    val doEsporte = remember(abertos, esporte) { abertos.filter { esporte == null || esporteDe(it) == esporte } }
+    val campeonatos = remember(doEsporte) {
+        doEsporte.groupingBy { campeonatoDe(it) }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+    val filtrados = remember(doEsporte, campeonato) { doEsporte.filter { campeonato == null || campeonatoDe(it) == campeonato } }
+    val grupos = remember(filtrados) {
+        val hoje = diaDe(agora)
+        val saida = GRUPOS_JOGOS.map { mutableListOf<JogoHoje>() }
+        filtrados.sortedBy { it.inicio }.forEach { j ->
+            val g = when {
+                aoVivoJogo(j, agora) -> 0
+                j.inicio - agora <= 2 * HORA_MS -> 1
+                diaDe(j.inicio) - hoje <= 0 -> 2
+                diaDe(j.inicio) - hoje == 1 -> 3
+                else -> 4
             }
-            n += lista.size
+            saida[g].add(j)
+        }
+        saida
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (esportes.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { ChipVitrine("Todos", esporte == null) { esporte = null; campeonato = null } }
+                items(esportes) { (nome, n) ->
+                    ChipVitrine("$nome · $n", esporte == nome) { esporte = nome; campeonato = null }
+                }
+            }
+        }
+        if (esporte != null && campeonatos.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { ChipVitrine("Todos os campeonatos", campeonato == null) { campeonato = null } }
+                items(campeonatos) { (nome, n) ->
+                    ChipVitrine("$nome · $n", campeonato == nome) { campeonato = nome }
+                }
+            }
+        }
+        if (filtrados.isEmpty()) {
+            Vazio("Nenhum jogo agora. Volte mais tarde: a agenda é atualizada o tempo todo.")
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            var n = 0
+            GRUPOS_JOGOS.forEachIndexed { gi, titulo ->
+                val lista = grupos[gi]
+                if (lista.isEmpty()) return@forEachIndexed
+                item(key = "t_$titulo") { Secao(titulo) }
+                val base = n
+                items(lista.size, key = { "${titulo}_${lista[it].casa}_${lista[it].fora}_${lista[it].inicio}" }) { i ->
+                    val j = lista[i]
+                    CartaoJogo(j, agora, index = base + i) { if (j.canal.isNotBlank()) vm.saimoAbrirCanal(j.canal) }
+                }
+                n += lista.size
+            }
         }
     }
 }
 
+private val SEMANA = arrayOf("dom", "seg", "ter", "qua", "qui", "sex", "sáb")
+
+/** "21:30", "amanhã 16:00" ou "sáb 16:00". */
+private fun quandoJogo(inicio: Long, agora: Long): String {
+    val h = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date(inicio))
+    val d = diaDe(inicio) - diaDe(agora)
+    if (d <= 0) return h
+    if (d == 1) return "amanhã $h"
+    val c = java.util.Calendar.getInstance()
+    c.timeInMillis = inicio
+    return "${SEMANA[c.get(java.util.Calendar.DAY_OF_WEEK) - 1]} $h"
+}
+
 @Composable
-private fun CartaoJogo(j: com.michelloliveira.controlelg.JogoHoje, hora: SimpleDateFormat, index: Int, onAbrir: () -> Unit) {
-    val aoVivo = j.estado == "in"
+private fun CartaoJogo(j: JogoHoje, agora: Long, index: Int, onAbrir: () -> Unit) {
+    val vivo = aoVivoJogo(j, agora)
     val podeAbrir = j.canal.isNotBlank()
     Cartao(onClick = if (podeAbrir) onAbrir else null, index = index) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // campeonato + situação
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // campeonato + selo (ao vivo em vermelho, ou o horário)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (j.ligaLogo.isNotBlank()) Capa(j.ligaLogo, 18.dp, 18.dp, logo = true)
+                if (j.ligaLogo.isNotBlank()) Capa(j.ligaLogo, 20.dp, 20.dp, logo = true)
                 Text(j.liga, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, modifier = Modifier.weight(1f))
-                val situacao = when (j.estado) {
-                    "in" -> "AO VIVO" + if (j.resumo.isNotBlank()) " · ${j.resumo}" else ""
-                    "post" -> "Encerrado"
-                    else -> if (j.inicio > 0) hora.format(Date(j.inicio)) else j.resumo
+                val selo = if (vivo) "AO VIVO" + if (j.resumo.isNotBlank()) " ${j.resumo}" else ""
+                else if (j.inicio > 0) quandoJogo(j.inicio, agora) else j.resumo
+                val forma = RoundedCornerShape(10.dp)
+                Box(
+                    Modifier.background(if (vivo) Color(0xFFE5484D) else Color(0x1FFFFFFF), forma).padding(horizontal = 9.dp, vertical = 2.dp),
+                ) {
+                    Text(selo, style = MaterialTheme.typography.labelSmall, color = Texto, maxLines = 1)
                 }
-                Text(situacao, style = MaterialTheme.typography.labelMedium, color = if (aoVivo) Mint else TextoSuave, maxLines = 1)
             }
             // escudos e placar
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Time(j.casa, j.casaLogo, Modifier.weight(1f))
-                val centro = if (j.estado == "pre" || j.placar.isBlank()) "x" else j.placar
                 Text(
-                    centro,
+                    if (j.placar.isBlank() || j.estado == "pre") "x" else j.placar,
                     style = MaterialTheme.typography.titleLarge,
-                    color = if (aoVivo) Mint else Texto,
+                    color = if (vivo) Mint else Texto,
                     modifier = Modifier.padding(horizontal = 10.dp),
                 )
                 Time(j.fora, j.foraLogo, Modifier.weight(1f))
@@ -666,7 +748,7 @@ private fun CartaoJogo(j: com.michelloliveira.controlelg.JogoHoje, hora: SimpleD
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (j.canalLogo.isNotBlank()) Capa(j.canalLogo, 22.dp, 22.dp, logo = true)
                 Text(
-                    if (podeAbrir) j.canal else "Canal fora da lista",
+                    if (podeAbrir) j.canal else "Sem canal",
                     style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1,
                 )
             }
@@ -677,7 +759,7 @@ private fun CartaoJogo(j: com.michelloliveira.controlelg.JogoHoje, hora: SimpleD
 @Composable
 private fun Time(nome: String, logo: String, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Capa(logo, 44.dp, 44.dp, logo = true)
+        Capa(logo, 48.dp, 48.dp, logo = true)
         Text(
             nome, style = MaterialTheme.typography.labelMedium, color = Texto, maxLines = 2,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

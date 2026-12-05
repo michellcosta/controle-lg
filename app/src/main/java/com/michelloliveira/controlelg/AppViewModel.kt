@@ -406,6 +406,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     foraLogo = it.optString("foraLogo"),
                     ligaLogo = it.optString("ligaLogo"),
                     canalLogo = it.optString("canalLogo"),
+                    fim = it.optLong("fim"),
                 )
             }
         }
@@ -1289,6 +1290,7 @@ data class JogoHoje(
     val foraLogo: String = "",
     val ligaLogo: String = "",
     val canalLogo: String = "",
+    val fim: Long = 0,
 )
 
 data class DetalheTv(
