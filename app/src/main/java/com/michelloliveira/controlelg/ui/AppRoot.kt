@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
@@ -209,7 +210,8 @@ fun AppRoot(vm: AppViewModel) {
                         }
                     }
                     CompositionLocalProvider(LocalCardCheio provides cheio) {
-                        Box(travaConteudo) { SaimoSheetContent(vm) }
+                        // altura cheia desde o 1º quadro: o card sobe e desce direto, sem a posição final mudar no meio
+                        Box(travaConteudo.fillMaxHeight()) { SaimoSheetContent(vm) }
                     }
                 }
             }
