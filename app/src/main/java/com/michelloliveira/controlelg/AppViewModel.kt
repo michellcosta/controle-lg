@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.michelloliveira.controlelg.data.TvRepository
 import com.michelloliveira.controlelg.tv.DiscoveredTv
+import com.michelloliveira.controlelg.tv.PonteServer
 import com.michelloliveira.controlelg.tv.Lounge
 import com.michelloliveira.controlelg.tv.Ssdp
 import com.michelloliveira.controlelg.tv.TvApp
@@ -14,14 +15,19 @@ import com.michelloliveira.controlelg.tv.TvConnectionState
 import com.michelloliveira.controlelg.tv.TvNetwork
 import com.michelloliveira.controlelg.tv.Wol
 import com.michelloliveira.controlelg.update.Updates
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -120,31 +126,564 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----------------------------------------------------- Saimo TV (Lounge params)
 
-    private val saimoAppId = "com.saimo.tv"
+    private val saimoAppId = "com.nxconnect.tv"
     val showSaimoSheet = MutableStateFlow(false)
     val saimoError = MutableStateFlow<String?>(null)
 
     fun openSaimoSheet() {
         saimoError.value = null
+        vitrineAba.value = 0 // sempre começa na home do card
+        vitrineFecharDetalhe()
         showSaimoSheet.value = true
+        conectarPonte()
+    }
+
+    // ---- Ponte local com o Saimo: o celular é o servidor, o Saimo conecta ----
+
+    private var ponte: PonteServer? = null
+    private var ponteToken = ""
+    val ponteConectada = MutableStateFlow(false)
+    /** último estado enviado pelo Saimo: {tela, tocando:{titulo, pos, dur, ...}} */
+    val saimoEstado = MutableStateFlow<JSONObject?>(null)
+    private val respostas = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
+    private val proximoReq = AtomicInteger(1)
+
+    private fun garantirPonte(): PonteServer {
+        ponte?.let { return it }
+        val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        ponteToken = bytes.joinToString("") { "%02x".format(it) }
+        val srv = PonteServer(ponteToken, ::aoTextoPonte) { ligada ->
+            ponteConectada.value = ligada
+            if (!ligada) saimoEstado.value = null
+        }
+        srv.iniciar()
+        ponte = srv
+        return srv
+    }
+
+    private fun aoTextoPonte(texto: String) {
+        val j = try { JSONObject(texto) } catch (_: Exception) { return }
+        when (j.optString("t")) {
+            "estado" -> saimoEstado.value = j.optJSONObject("e")
+            "res" -> respostas.remove(j.optInt("id"))?.complete(j)
+        }
+    }
+
+    /** Pede ao Saimo para conectar na ponte (launch com o endereço do celular). */
+    fun conectarPonte() {
+        if (ponteConectada.value) return
+        val ip = PonteServer.ipLocal() ?: run {
+            saimoError.value = "Sem Wi-Fi: não achei o IP do celular"
+            return
+        }
+        val srv = garantirPonte()
+        saimoExec(
+            JSONObject().put("acao", "ponte")
+                .put("url", "ws://$ip:${srv.porta}")
+                .put("token", ponteToken),
+            "Ligando ao NX…",
+        )
+    }
+
+    /** Pergunta ao Saimo (busca, guia, jogos…) pela ponte; null se sem ponte ou sem resposta. */
+    suspend fun saimoPerguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
+        val srv = ponte ?: return null
+        if (!srv.conectado()) return null
+        val id = proximoReq.getAndIncrement()
+        val espera = CompletableDeferred<JSONObject>()
+        respostas[id] = espera
+        // Socket não pode ser escrito na thread principal (NetworkOnMainThreadException).
+        val ok = withContext(Dispatchers.IO) {
+            srv.enviar(
+                JSONObject().put("t", "req").put("id", id).put("q", q).put("args", args).toString(),
+            )
+        }
+        if (!ok) {
+            respostas.remove(id)
+            return null
+        }
+        val r = withTimeoutOrNull(15_000) { espera.await() }
+        respostas.remove(id)
+        return r?.takeIf { it.optBoolean("ok") }?.optJSONObject("dados")
+            ?: r?.takeIf { it.optBoolean("ok") }?.let { JSONObject().put("lista", it.optJSONArray("dados")) }
+    }
+
+    // ---- Vitrine: o celular pergunta, o Saimo responde pela ponte ----------
+
+    val showVitrine = MutableStateFlow(false)
+    val vitrineBusca = MutableStateFlow<List<ItemVitrine>>(emptyList())
+    /** Texto da busca fica aqui para sobreviver à ida e volta da ficha do título. */
+    val vitrineTexto = MutableStateFlow("")
+    val vitrineAgora = MutableStateFlow<List<CanalAgora>>(emptyList())
+    val vitrineJogos = MutableStateFlow<List<JogoHoje>>(emptyList())
+    val vitrineFavoritos = MutableStateFlow<List<String>>(emptyList())
+    val vitrineContinuar = MutableStateFlow<ContinuarAssistindo?>(null)
+    /** Filmes e séries com ponto guardado na TV (Saimo 2.1.17+), mais recentes primeiro. */
+    val vitrineContinuarLista = MutableStateFlow<List<ItemEmAndamento>>(emptyList())
+    val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
+    /** On Demand por categoria (filmes, series, animes, doramas, novelas, kids): fileiras da TV. */
+    val vitrineSecoes = MutableStateFlow<Map<String, List<FilaVitrine>>>(emptyMap())
+    /** Capas (até 4) de cada categoria do On Demand, para o mosaico dos cartões da home. */
+    val vitrineCapasSecoes = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    /** Categoria que o On Demand deve abrir selecionada (vem dos cartões da home); vazia = Tudo. */
+    val vitrineCategoriaOd = MutableStateFlow("")
+    val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
+    val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
+    val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
+    /** Tela aberta dentro do card do Saimo: 0 home do card, 1 Buscar, 2 Ao vivo, 3 Jogos, 4 Lista. */
+    val vitrineAba = MutableStateFlow(0)
+    val vitrineCarregando = MutableStateFlow(false)
+    val vitrineMsg = MutableStateFlow<String?>(null)
+    private var buscaJob: kotlinx.coroutines.Job? = null
+
+    /** Resultados de vídeo do YouTube na busca universal (separados dos da tela do YouTube). */
+    val vitrineYt = MutableStateFlow<List<YtResult>>(emptyList())
+    val vitrineYtBuscando = MutableStateFlow(false)
+    /** Pedido para a aba Buscar ligar o microfone assim que abrir (botão de voz da home). */
+    val vitrineEscutar = MutableStateFlow(false)
+    private var ytJob: kotlinx.coroutines.Job? = null
+
+    /** O Saimo está instalado na TV (ou já conectado)? Sem ele a busca só tem YouTube e apps. */
+    fun temSaimo(): Boolean =
+        apps.value.any { it.id == saimoAppId } || tv.foregroundApp.value == saimoAppId || ponteConectada.value
+
+    fun openVitrine(escutar: Boolean = false) {
+        if (temSaimo()) conectarPonte()
+        // não existe mais um card de Catálogo: tudo abre dentro do card do Saimo
+        saimoError.value = null
+        showSaimoSheet.value = true
+        vitrineMsg.value = null
+        vitrineEscutar.value = escutar
+        if (escutar) vitrineAba.value = 1 // falar abre direto na busca
+    }
+
+    /** Abre a busca universal já com o texto e roda tudo (Saimo, YouTube e apps). */
+    fun abrirBuscaUniversal(texto: String) {
+        vitrineTexto.value = texto
+        openVitrine()
+        vitrineAba.value = 1
+        vitrineBuscar(texto, completo = true)
+    }
+
+    fun abrirAppTv(app: TvApp) {
+        launchTv { tv.launchApp(app.id) }
+        closeVitrine()
+    }
+
+    fun closeVitrine() {
+        showSaimoSheet.value = false
+        vitrineFecharDetalhe()
+    }
+
+    private suspend fun perguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
+        vitrineCarregando.value = true
+        try {
+            // A TV leva alguns segundos para abrir o Saimo e conectar: espera em vez de desistir.
+            if (ponte?.conectado() != true) {
+                conectarPonte()
+                var t = 0
+                while (ponte?.conectado() != true && t < 24_000) {
+                    delay(500)
+                    t += 500
+                    if (t % 8_000 == 0) conectarPonte() // reenvia o pedido se a TV não pegou
+                }
+            }
+            val r = saimoPerguntar(q, args)
+            vitrineMsg.value = if (r == null) "Sem resposta do NX. Abra o NX na TV e tente de novo." else null
+            return r
+        } finally {
+            vitrineCarregando.value = false
+        }
+    }
+
+    private fun <T> JSONArray?.mapObjs(f: (JSONObject) -> T): List<T> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { optJSONObject(it)?.let(f) }
+    }
+
+    /** Busca com espera de 400 ms: só pergunta quando a pessoa para de digitar. */
+    fun vitrineBuscar(q: String, completo: Boolean = false) {
+        buscaJob?.cancel()
+        if (q.trim().length < 2) {
+            vitrineBusca.value = emptyList()
+            vitrineYt.value = emptyList()
+            return
+        }
+        // sem Saimo não há catálogo para perguntar (e a espera pela ponte travaria a busca)
+        if (!temSaimo()) {
+            vitrineBusca.value = emptyList()
+            return
+        }
+        buscaJob = viewModelScope.launch {
+            delay(if (completo) 0 else 400)
+            val r = perguntar("busca", JSONObject().put("q", q.trim()))
+            vitrineBusca.value = r?.optJSONArray("lista").mapObjs {
+                ItemVitrine(
+                    titulo = it.optString("titulo"),
+                    tipo = it.optString("tipo"),
+                    ano = it.optInt("ano"),
+                    capa = it.optString("capa"),
+                    sinopse = it.optString("sinopse"),
+                    categoria = it.optString("categoria"),
+                )
+            }
+        }
+    }
+
+    /** Abre o Catálogo numa aba (0 Início, 1 Buscar, 2 Ao vivo, 3 Jogos, 4 Lista) — vem dos atalhos do card. */
+    fun abrirCatalogoNaAba(aba: Int) {
+        vitrineFecharDetalhe()
+        vitrineAba.value = aba
+        openVitrine()
+    }
+
+    /** Aba Ao vivo: todos os canais por categoria, como na TV. */
+    fun vitrineCarregarCanais() {
+        viewModelScope.launch {
+            val r = perguntar("canais") ?: return@launch
+            vitrineCategorias.value = r.optJSONArray("categorias").mapObjs { CategoriaTv(it.optString("nome"), it.optInt("n")) }
+            vitrineCanais.value = r.optJSONArray("lista").mapObjs {
+                CanalTv(it.optString("nome"), it.optString("logo"), it.optString("categoria"))
+            }
+        }
+    }
+
+    private fun itemVitrineDe(it: JSONObject) = ItemVitrine(
+        titulo = it.optString("titulo"),
+        tipo = it.optString("tipo"),
+        ano = it.optInt("ano"),
+        capa = it.optString("capa"),
+        sinopse = it.optString("sinopse"),
+        categoria = it.optString("categoria"),
+        secao = it.optString("secao"),
+    )
+
+    /** Aba Início: o que está em alta, lançamentos e gêneros — as mesmas fileiras da TV. */
+    fun vitrineCarregarDescobrir() {
+        viewModelScope.launch {
+            val r = perguntar("descobrir") ?: return@launch
+            vitrineFilas.value = r.optJSONArray("filas").mapObjs { f ->
+                FilaVitrine(f.optString("titulo"), f.optJSONArray("itens").mapObjs { itemVitrineDe(it) })
+            }
+            vitrineContinuar.value = r.optJSONObject("continuar")?.let {
+                ContinuarAssistindo(it.optString("titulo"), it.optInt("pos"), it.optInt("dur"), it.optString("capa"))
+            }
+        }
+    }
+
+    fun vitrineCarregarCapasSecoes() {
+        if (vitrineCapasSecoes.value.isNotEmpty()) return
+        viewModelScope.launch {
+            val r = perguntar("capasSecoes") ?: return@launch
+            val mapa = mutableMapOf<String, List<String>>()
+            for (k in listOf("filmes", "series", "animes", "doramas", "novelas", "kids")) {
+                val a = r.optJSONArray(k) ?: continue
+                mapa[k] = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            }
+            if (mapa.isNotEmpty()) vitrineCapasSecoes.value = mapa
+        }
+    }
+
+    /** Abre o On Demand já na categoria escolhida na home. */
+    fun abrirOnDemand(kind: String) {
+        vitrineCategoriaOd.value = kind
+        abrirCatalogoNaAba(5)
+    }
+
+    fun vitrineCarregarSecao(kind: String) {
+        viewModelScope.launch {
+            val r = perguntar("secao", JSONObject().put("kind", kind)) ?: return@launch
+            val filas = r.optJSONArray("filas").mapObjs { f ->
+                FilaVitrine(f.optString("titulo"), f.optJSONArray("itens").mapObjs { itemVitrineDe(it) })
+            }
+            vitrineSecoes.value = vitrineSecoes.value + (kind to filas)
+        }
+    }
+
+    private fun chaveFala(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Nome do canal da TV que combina com o que a pessoa falou ("globo rj" -> "Globo RJ"); null se não achar. */
+    private fun canalPorFala(texto: String): String? {
+        val k = chaveFala(texto)
+        if (k.length < 3) return null
+        val todos = vitrineCanais.value.map { it.nome } +
+            vitrineFavItens.value.filter { it.tipo == "channel" }.map { it.titulo }
+        return todos.firstOrNull { chaveFala(it) == k }
+            ?: todos.firstOrNull { chaveFala(it).startsWith(k) }
+            ?: todos.firstOrNull { chaveFala(it).contains(k) }
+    }
+
+    /** Favorita ou tira dos favoritos um canal ao vivo (a lista é da TV) e já reflete aqui. */
+    fun vitrineMarcarFavoritoCanal(c: CanalTv, ligar: Boolean) {
+        saimoOrdem("marcarFavorito", if (ligar) "Canal nos favoritos" else "Canal fora dos favoritos") {
+            put("titulo", c.nome)
+            put("ligar", ligar)
+        }
+        vitrineFavoritos.value = if (ligar) (vitrineFavoritos.value + c.nome).distinct() else vitrineFavoritos.value - c.nome
+        vitrineFavItens.value = if (ligar) {
+            if (vitrineFavItens.value.any { it.titulo == c.nome }) vitrineFavItens.value
+            else vitrineFavItens.value + ItemVitrine(c.nome, "channel", 0, c.logo, "", c.categoria)
+        } else vitrineFavItens.value.filter { it.titulo != c.nome }
+    }
+
+    /** Marca ou desmarca o favorito na TV (a lista de favoritos é dela) e já reflete aqui. */
+    fun vitrineMarcarFavorito(d: DetalheTv, ligar: Boolean) {
+        saimoOrdem("marcarFavorito", if (ligar) "Adicionado à lista" else "Removido da lista") {
+            put("titulo", d.titulo)
+            put("ligar", ligar)
+        }
+        vitrineDetalhe.value = vitrineDetalhe.value?.takeIf { it.titulo == d.titulo }?.copy(favorito = ligar) ?: vitrineDetalhe.value
+        vitrineFavoritos.value = if (ligar) (vitrineFavoritos.value + d.titulo).distinct() else vitrineFavoritos.value - d.titulo
+        vitrineFavItens.value = if (ligar) {
+            if (vitrineFavItens.value.any { it.titulo == d.titulo }) vitrineFavItens.value
+            else vitrineFavItens.value + ItemVitrine(d.titulo, d.tipo, d.ano, d.capa, d.sinopse.take(280), "")
+        } else vitrineFavItens.value.filter { it.titulo != d.titulo }
+    }
+
+    fun vitrineCarregarAgora() {
+        viewModelScope.launch {
+            val r = perguntar("agora", JSONObject().put("limite", 24)) ?: return@launch
+            vitrineAgora.value = r.optJSONArray("lista").mapObjs {
+                CanalAgora(
+                    canal = it.optString("canal"),
+                    logo = it.optString("logo"),
+                    agora = it.optString("agora"),
+                    proximo = it.optString("proximo"),
+                    progresso = it.optDouble("progresso", 0.0).toFloat().coerceIn(0f, 1f),
+                )
+            }
+        }
+    }
+
+    // ---- EPG da aba Ao vivo (Saimo 2.1.20+): agora/a seguir, guia do canal e busca de programa ----
+
+    val vitrineEpg = MutableStateFlow<Map<String, EpgCanal>>(emptyMap())
+    val vitrineGuia = MutableStateFlow<Map<String, List<ProgramaTv>>>(emptyMap())
+    val vitrineProgramas = MutableStateFlow<List<ProgramaCanal>>(emptyList())
+    private var epgJob: kotlinx.coroutines.Job? = null
+    private var programaJob: kotlinx.coroutines.Job? = null
+
+    private fun programaDe(o: JSONObject?) = o?.let {
+        ProgramaTv(it.optString("t"), it.optLong("ini"), it.optLong("fim"), it.optString("d"))
+    }
+
+    /** Pede à TV o que passa agora nos canais visíveis; só os que não têm EPG ou cujo programa já acabou. */
+    fun vitrineCarregarEpg(nomes: List<String>) {
+        val agora = System.currentTimeMillis()
+        val atual = vitrineEpg.value
+        val faltam = nomes.distinct().filter { n ->
+            val e = atual[n]
+            e == null || (if (e.agora == null && e.seguinte == null) e.validoAte else (e.agora?.fim ?: e.seguinte!!.ini)) <= agora
+        }.take(30)
+        if (faltam.isEmpty()) return
+        epgJob?.cancel()
+        epgJob = viewModelScope.launch {
+            val r = perguntar("epg", JSONObject().put("nomes", JSONArray(faltam))) ?: return@launch
+            val novo = atual.toMutableMap().also { it.putAll(vitrineEpg.value) }
+            // quem a TV não conhece fica marcado vazio, para não repetir o pedido a cada rolagem
+            faltam.forEach { n -> if (novo[n] == null) novo[n] = EpgCanal(null, null, System.currentTimeMillis() + 10 * 60_000L) }
+            r.optJSONArray("lista").mapObjs { o ->
+                novo[o.optString("canal")] = EpgCanal(programaDe(o.optJSONObject("agora")), programaDe(o.optJSONObject("seguinte")), 0L)
+            }
+            vitrineEpg.value = novo
+        }
+    }
+
+    fun vitrineCarregarGuia(nome: String) {
+        if (vitrineGuia.value.containsKey(nome)) return
+        viewModelScope.launch {
+            val r = perguntar("guia", JSONObject().put("nome", nome)) ?: return@launch
+            vitrineGuia.value = vitrineGuia.value + (nome to r.optJSONArray("lista").mapObjs { programaDe(it)!! })
+        }
+    }
+
+    fun vitrineBuscarPrograma(q: String) {
+        programaJob?.cancel()
+        if (q.trim().length < 3) {
+            vitrineProgramas.value = emptyList()
+            return
+        }
+        programaJob = viewModelScope.launch {
+            delay(450)
+            val r = perguntar("programa", JSONObject().put("q", q.trim())) ?: return@launch
+            vitrineProgramas.value = r.optJSONArray("lista").mapObjs {
+                ProgramaCanal(it.optString("canal"), it.optString("logo"), it.optString("categoria"), it.optString("t"), it.optLong("ini"), it.optLong("fim"))
+            }
+        }
+    }
+
+    fun vitrineCarregarJogos() {
+        viewModelScope.launch {
+            val r = perguntar("jogos") ?: return@launch
+            vitrineJogos.value = r.optJSONArray("lista").mapObjs {
+                JogoHoje(
+                    casa = it.optString("casa"),
+                    fora = it.optString("fora"),
+                    liga = it.optString("liga"),
+                    estado = it.optString("estado"),
+                    resumo = it.optString("resumo"),
+                    placar = if (it.isNull("placarCasa") || it.isNull("placarFora")) it.optString("placar")
+                    else "${it.optInt("placarCasa")} x ${it.optInt("placarFora")}",
+                    canal = it.optString("canal"),
+                    inicio = it.optLong("inicio"),
+                    casaLogo = it.optString("casaLogo"),
+                    foraLogo = it.optString("foraLogo"),
+                    ligaLogo = it.optString("ligaLogo"),
+                    canalLogo = it.optString("canalLogo"),
+                    fim = it.optLong("fim"),
+                )
+            }
+        }
+    }
+
+    fun vitrineCarregarLista() {
+        viewModelScope.launch {
+            val r = perguntar("minhaLista") ?: return@launch
+            vitrineFavoritos.value = r.optJSONArray("favoritos")?.let { a ->
+                (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            } ?: emptyList()
+            val daTv = r.optJSONArray("itens").mapObjs { itemVitrineDe(it) }
+            // a TV só devolveu o nome (canal que não achou na hora): se é um canal ao vivo conhecido, volta a ser canal
+            val canaisConhecidos = vitrineCanais.value.associateBy { chaveFala(it.nome) }
+            val ajustados = daTv.map { f ->
+                val c = canaisConhecidos[chaveFala(f.titulo)]
+                if (f.tipo != "channel" && f.capa.isBlank() && c != null) ItemVitrine(c.nome, "channel", 0, c.logo, "", c.categoria) else f
+            }
+            // canal favoritado agora há pouco que a TV ainda não refletiu não some da lista
+            val locais = vitrineFavItens.value.filter { l -> l.tipo == "channel" && ajustados.none { it.titulo == l.titulo } && l.titulo in vitrineFavoritos.value }
+            vitrineFavItens.value = ajustados + locais
+            vitrineContinuarLista.value = r.optJSONArray("continuarLista").mapObjs {
+                ItemEmAndamento(
+                    item = itemVitrineDe(it),
+                    pos = it.optInt("pos"),
+                    dur = it.optInt("dur"),
+                    temporada = it.optInt("temporada"),
+                    episodio = it.optInt("episodio"),
+                )
+            }
+            vitrineContinuar.value = r.optJSONObject("continuar")?.let {
+                ContinuarAssistindo(
+                    titulo = it.optString("titulo"),
+                    pos = it.optInt("pos"),
+                    dur = it.optInt("dur"),
+                    capa = it.optString("capa"),
+                )
+            }
+        }
+    }
+
+    // ---- Detalhe do título no celular (Saimo 2.1.9+): sinopse, temporadas e episódios ----
+
+    val vitrineDetalhe = MutableStateFlow<DetalheTv?>(null)
+    val vitrineDetalheCarregando = MutableStateFlow(false)
+    private var detalheJob: kotlinx.coroutines.Job? = null
+
+    /** Abre a ficha do filme/série aqui no celular; os episódios chegam da TV logo depois. */
+    fun vitrineAbrirDetalhe(item: ItemVitrine) {
+        detalheJob?.cancel()
+        // já mostra o que a busca trouxe; a TV completa (sinopse inteira, episódios)
+        vitrineDetalhe.value = DetalheTv(
+            titulo = item.titulo,
+            tipo = item.tipo,
+            ano = item.ano,
+            capa = item.capa,
+            sinopse = item.sinopse,
+        )
+        vitrineDetalheCarregando.value = true
+        detalheJob = viewModelScope.launch {
+            try {
+                val r = perguntar(
+                    "detalhe",
+                    JSONObject().put("titulo", item.titulo).put("tipo", item.tipo).put("capa", item.capa),
+                ) ?: return@launch
+                if (vitrineDetalhe.value?.titulo != item.titulo) return@launch
+                vitrineDetalhe.value = DetalheTv(
+                    titulo = r.optString("titulo").ifBlank { item.titulo },
+                    tipo = r.optString("tipo").ifBlank { item.tipo },
+                    ano = r.optInt("ano").takeIf { it > 0 } ?: item.ano,
+                    capa = r.optString("capa").ifBlank { item.capa },
+                    sinopse = r.optString("sinopse").ifBlank { item.sinopse },
+                    generos = r.optString("generos"),
+                    nota = r.optDouble("nota", 0.0),
+                    classificacao = r.optString("classificacao"),
+                    favorito = r.optBoolean("favorito"),
+                    audios = r.optJSONArray("audios")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+                    fontes = r.optInt("fontes"),
+                    episodios = r.optJSONArray("episodios").mapObjs {
+                        EpisodioTv(
+                            i = it.optInt("i"),
+                            temporada = it.optInt("temporada"),
+                            numero = it.optInt("numero"),
+                            titulo = it.optString("titulo"),
+                        )
+                    },
+                    carregado = true,
+                )
+            } finally {
+                vitrineDetalheCarregando.value = false
+            }
+        }
+    }
+
+    fun vitrineFecharDetalhe() {
+        detalheJob?.cancel()
+        vitrineDetalhe.value = null
+        vitrineDetalheCarregando.value = false
+    }
+
+    /** Põe para tocar na TV: filme, ou o episódio escolhido (indice = posição na lista da TV). */
+    fun saimoAssistir(d: DetalheTv, indice: Int? = null, audio: String? = null) {
+        saimoOrdem("assistir", "\"${d.titulo}\" na TV") {
+            put("titulo", d.titulo)
+            put("tipo", d.tipo)
+            if (indice != null) put("indice", indice)
+            if (audio != null) put("audio", audio)
+        }
+        // os controles de episódio/áudio/legenda ficam na home do card do Saimo
+        vitrineFecharDetalhe()
+        vitrineAba.value = 0
+        showSaimoSheet.value = true
+    }
+
+    override fun onCleared() {
+        ponte?.let {
+            it.enviar("""{"t":"bye"}""")
+            it.parar()
+        }
+        super.onCleared()
     }
 
     fun closeSaimoSheet() {
         showSaimoSheet.value = false
+        vitrineFecharDetalhe()
     }
 
     /** Executa uma ordem no Saimo; avisa na home E no sheet se o app não estiver instalado */
     private fun saimoExec(params: JSONObject, okMsg: String? = null) = launchTv {
+        // "id" único: o Saimo ignora a mesma ordem chegando duas vezes
+        // (webOSRelaunch + relaunch) — essencial para pausar/próximo canal.
+        params.put("id", System.currentTimeMillis())
+        // Com a ponte de pé o Saimo está aberto: manda direto, sem relançar.
+        // O socket só pode ser escrito fora da thread principal: antes a escrita falhava em
+        // silêncio e toda ordem caía no relançamento do Saimo pela TV (lento, e o vídeo não voltava).
+        val enviou = params.optString("acao") != "ponte" && withContext(Dispatchers.IO) {
+            ponte?.enviar(JSONObject().put("t", "ordem").put("ordem", params).toString()) == true
+        }
+        if (enviou) {
+            saimoError.value = null
+            voiceStatus.value = okMsg ?: "Comando enviado ao NX"
+            return@launchTv
+        }
         val r = tv.launchSaimo(params)
         val falhou = r == null ||
             r.has("errorText") ||
             (r.has("returnValue") && !r.optBoolean("returnValue"))
         if (falhou) {
-            saimoError.value = "Saimo TV não instalada nesta TV"
-            voiceStatus.value = "Saimo TV não instalada nesta TV"
+            saimoError.value = "NX Connect não instalado nesta TV"
+            voiceStatus.value = "NX Connect não instalado nesta TV"
         } else {
             saimoError.value = null
-            voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
+            voiceStatus.value = okMsg ?: "Comando enviado ao NX"
         }
     }
 
@@ -152,19 +691,149 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saimoAbrirCanal(nome: String) = saimoExec(
         JSONObject().put("acao", "abrirCanal").put("nome", nome),
-        "Canal \"$nome\" no Saimo",
+        "Canal \"$nome\" no NX",
     )
 
     fun saimoAbrirTitulo(titulo: String, tipo: String) = saimoExec(
         JSONObject().put("acao", "abrirTitulo")
             .put("titulo", titulo)
             .put("tipo", tipo), // "movie" ou "series"
-        "\"$titulo\" no Saimo",
+        "\"$titulo\" no NX",
     )
+
+    // ---- Ordens de controle (Saimo 2.1.5+): player e navegação -----------
+
+    private fun saimoOrdem(acao: String, msg: String, extra: JSONObject.() -> Unit = {}) =
+        saimoExec(JSONObject().put("acao", acao).apply(extra), msg)
+
+    fun saimoPlayPausa() = saimoOrdem("playPausa", "Play/Pause no NX")
+    fun saimoPausar() = saimoOrdem("pausar", "Pausado")
+    fun saimoTocar() = saimoOrdem("tocar", "Reproduzindo")
+    fun saimoPular(segundos: Int) =
+        saimoOrdem("pular", (if (segundos > 0) "+" else "") + "${segundos}s") { put("segundos", segundos) }
+    fun saimoIrPara(pct: Int) = saimoOrdem("irPara", "Pulo para $pct%") { put("pct", pct) }
+    fun saimoPularAbertura() = saimoOrdem("pularAbertura", "Pulando abertura")
+    fun saimoProximoEpisodio() = saimoOrdem("proximoEpisodio", "Próximo episódio")
+    fun saimoEpisodioAnterior() = saimoOrdem("episodioAnterior", "Episódio anterior")
+    fun saimoCanalProximo() = saimoOrdem("canalProximo", "Próximo canal")
+    fun saimoCanalAnterior() = saimoOrdem("canalAnterior", "Canal anterior")
+    fun saimoProximaFonte() = saimoOrdem("proximaFonte", "Trocando de fonte")
+    fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
+    fun saimoContinuar() {
+        saimoOrdem("continuar", "Continuar assistindo")
+        voltarParaHomeDoSaimo()
+    }
+
+    /** Retoma o título onde parou; os controles do player aparecem na home do card. */
+    fun saimoRetomar(e: ItemEmAndamento) {
+        saimoOrdem("assistir", "Continuar \"${e.item.titulo}\"") {
+            put("titulo", e.item.titulo)
+            put("tipo", e.item.tipo)
+            put("retomar", true)
+            if (e.temporada > 0) { put("temporada", e.temporada); put("episodio", e.episodio) }
+        }
+        voltarParaHomeDoSaimo()
+    }
+
+    private fun voltarParaHomeDoSaimo() {
+        vitrineFecharDetalhe()
+        vitrineAba.value = 0
+        showSaimoSheet.value = true
+    }
+
+    // ---- Episódios e faixas (Saimo 2.1.8+): lista e escolha pelo celular -----
+
+    val saimoEpisodios = MutableStateFlow<EpisodiosTv?>(null)
+    val saimoFaixas = MutableStateFlow<FaixasTv?>(null)
+    val saimoCarregando = MutableStateFlow(false)
+
+    /** Carrega a lista de episódios da série que está tocando. */
+    fun saimoCarregarEpisodios() {
+        viewModelScope.launch {
+            saimoCarregando.value = true
+            try {
+                val r = saimoPerguntar("episodios") ?: run { saimoEpisodios.value = null; return@launch }
+                saimoEpisodios.value = EpisodiosTv(
+                    serie = r.optString("serie"),
+                    atual = r.optInt("atual", -1),
+                    lista = r.optJSONArray("lista").mapObjs {
+                        EpisodioTv(
+                            i = it.optInt("i"),
+                            temporada = it.optInt("temporada"),
+                            numero = it.optInt("numero"),
+                            titulo = it.optString("titulo"),
+                        )
+                    },
+                )
+            } finally {
+                saimoCarregando.value = false
+            }
+        }
+    }
+
+    fun saimoEscolherEpisodio(e: EpisodioTv) {
+        saimoOrdem("episodio", "T${e.temporada} E${e.numero} no NX") { put("indice", e.i) }
+        // a TV troca de episódio: marca já aqui para a lista responder na hora
+        saimoEpisodios.value = saimoEpisodios.value?.copy(atual = e.i)
+    }
+
+    /** Carrega versões (dublado/legendado, qualidade) e legendas do que está tocando. */
+    fun saimoCarregarFaixas() {
+        viewModelScope.launch {
+            saimoCarregando.value = true
+            try {
+                val r = saimoPerguntar("faixas") ?: run { saimoFaixas.value = null; return@launch }
+                saimoFaixas.value = FaixasTv(
+                    fontes = r.optJSONArray("fontes").mapObjs {
+                        FonteTv(it.optInt("i"), it.optString("rotulo"), it.optBoolean("ativa"))
+                    },
+                    legendas = r.optJSONArray("legendas").mapObjs {
+                        LegendaTv(it.optString("id"), it.optString("rotulo"), it.optBoolean("ativa"))
+                    },
+                    legendaLigada = r.optBoolean("legendaLigada"),
+                    atraso = r.optDouble("atraso", 0.0),
+                    podeLegenda = r.optBoolean("podeLegenda"),
+                )
+            } finally {
+                saimoCarregando.value = false
+            }
+        }
+    }
+
+    fun saimoEscolherFonte(f: FonteTv) {
+        saimoOrdem("fonte", "Fonte: ${f.rotulo}") { put("indice", f.i) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(fontes = fx.fontes.map { it.copy(ativa = it.i == f.i) })
+        }
+    }
+
+    fun saimoEscolherLegenda(l: LegendaTv) {
+        saimoOrdem("legenda", "Legenda: ${l.rotulo}") { put("id", l.id) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(legendaLigada = true, legendas = fx.legendas.map { it.copy(ativa = it.id == l.id) })
+        }
+    }
+
+    fun saimoDesligarLegenda() {
+        saimoOrdem("legenda", "Legendas desligadas") { put("desligar", true) }
+        saimoFaixas.value = saimoFaixas.value?.let { fx ->
+            fx.copy(legendaLigada = false, legendas = fx.legendas.map { it.copy(ativa = false) })
+        }
+    }
+
+    /** Atraso da legenda em segundos (+/−): a fala chega antes ou depois. */
+    fun saimoAtrasoLegenda(delta: Double) {
+        saimoOrdem("legenda", "Atraso da legenda") { put("atraso", delta) }
+        saimoFaixas.value = saimoFaixas.value?.let { it.copy(atraso = (it.atraso + delta).coerceIn(-30.0, 30.0)) }
+    }
+
+    /** secao: home, buscar, aovivo, jogos, tabela, ondemand, favoritos, radios, guia, filmes, series */
+    fun saimoAbrirSecao(secao: String, rotulo: String) =
+        saimoOrdem("abrirSecao", "$rotulo no NX") { put("secao", secao) }
 
     fun saimoBuscar(texto: String) = saimoExec(
         JSONObject().put("acao", "buscar").put("texto", texto),
-        "Busca \"$texto\" no Saimo",
+        "Busca \"$texto\" no NX",
     )
     val waking = MutableStateFlow(false)
     val apps = MutableStateFlow<List<TvApp>>(emptyList())
@@ -201,6 +870,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showSettings.value = false
                     showAppPicker.value = false
                     showSaimoSheet.value = false
+                    showVitrine.value = false
+                }
+            }
+        }
+        // Saimo na frente da TV: liga a ponte sozinho (sem precisar abrir o sheet)
+        viewModelScope.launch {
+            tv.foregroundApp.collect { app ->
+                if (app == saimoAppId && tv.state.value is TvConnectionState.Connected) {
+                    delay(1500) // deixa o NX terminar de abrir antes de mandar o endereço
+                    if (tv.foregroundApp.value == saimoAppId) conectarPonte()
                 }
             }
         }
@@ -358,30 +1037,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ytSearching.value = true
             ytError.value = null
             try {
-                val url =
-                    "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50" +
-                        "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
-                val req = okhttp3.Request.Builder().url(url).build()
-                withContext(Dispatchers.IO) {
-                    TvNetwork.internet.newCall(req).execute().use { resp ->
-                        val body = resp.body?.string() ?: ""
-                        if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
-                        val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
-                        val out = ArrayList<YtResult>()
-                        for (i in 0 until items.length()) {
-                            val item = items.optJSONObject(i) ?: continue
-                            val id = item.optJSONObject("id")?.optString("videoId") ?: continue
-                            val sn = item.optJSONObject("snippet") ?: continue
-                            val title = sn.optString("title").ifEmpty { "sem título" }
-                            val channel = sn.optString("channelTitle").ifEmpty { "" }
-                            val thumb = sn.optJSONObject("thumbnails")
-                                ?.optJSONObject("medium")?.optString("url")
-                                ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
-                            out.add(YtResult(id, title, channel, thumb))
-                        }
-                        ytResults.value = out
-                    }
-                }
+                ytResults.value = consultarYouTube(query, key, 50)
             } catch (e: Exception) {
                 ytError.value = "Busca falhou: ${e.message}"
             } finally {
@@ -390,11 +1046,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun consultarYouTube(query: String, key: String, max: Int): List<YtResult> {
+        val url =
+            "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=$max" +
+                "&q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&key=$key"
+        val req = okhttp3.Request.Builder().url(url).build()
+        return withContext(Dispatchers.IO) {
+            TvNetwork.internet.newCall(req).execute().use { resp ->
+                val body = resp.body?.string() ?: ""
+                if (!resp.isSuccessful) throw IOException("busca: HTTP ${resp.code} — ${body.take(200)}")
+                val items = JSONObject(body).optJSONArray("items") ?: JSONArray()
+                val out = ArrayList<YtResult>()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val id = item.optJSONObject("id")?.optString("videoId") ?: continue
+                    val sn = item.optJSONObject("snippet") ?: continue
+                    val title = sn.optString("title").ifEmpty { "sem título" }
+                    val channel = sn.optString("channelTitle").ifEmpty { "" }
+                    val thumb = sn.optJSONObject("thumbnails")
+                        ?.optJSONObject("medium")?.optString("url")
+                        ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+                    out.add(YtResult(id, title, channel, thumb))
+                }
+                out
+            }
+        }
+    }
+
+    /** YouTube na busca universal: só quando a pessoa fala ou confirma (cada busca gasta cota da API). */
+    private fun vitrineBuscarYoutube(q: String) {
+        val key = ytApiKey.value.trim()
+        if (key.isEmpty()) {
+            vitrineYt.value = emptyList()
+            return
+        }
+        ytJob?.cancel()
+        ytJob = viewModelScope.launch {
+            vitrineYtBuscando.value = true
+            try {
+                vitrineYt.value = consultarYouTube(q, key, 8)
+            } catch (_: Exception) {
+                vitrineYt.value = emptyList()
+            } finally {
+                vitrineYtBuscando.value = false
+            }
+        }
+    }
+
     // --------------------------------------------- assistente de voz na home
 
     /**
      * Interpreta a fala da tela principal:
-     * - "…no youtube" → busca os resultados (aparecem na home)
+     * - "…no youtube" → busca universal (resultados na folha de busca, não na home)
      * - "abrir X" / "…no/na X" → abre o app correspondente na TV
      * - qualquer outra fala → busca no YouTube por padrão
      */
@@ -408,35 +1111,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val idxYt = low.lastIndexOf("no youtube")
         if (idxYt >= 0) {
             val query = s.substring(0, idxYt).trim().ifEmpty { s }
-            voiceStatus.value = "Buscando no YouTube: \"$query\""
-            searchYouTube(query)
+            voiceStatus.value = "Buscando \"$query\""
+            abrirBuscaUniversal(query)
             return
         }
 
-        // 1.5) Saimo: "patrulha canina no saimo" → busca; "canal band no saimo"
-        //      → canal ao vivo; "abrir saimo" → só abre o app
-        if (low.contains("saimo")) {
-            val rest0 = low
-                .replace("no saimo", "")
-                .replace("na saimo", "")
+        // 1.5) NX Connect: "abrir nx", "ver globo rj no nx", "assistir filme no nx",
+        //      "buscar patrulha canina no nx", "canal band no nx". ("saimo" ainda vale, por costume.)
+        val lowNx = Regex("(?<![a-z0-9])(nx connect|nxconnect|n x|enx|nx|saimo)(?![a-z0-9])").replace(low, "nx")
+        if (Regex("(?<![a-z0-9])nx(?![a-z0-9])").containsMatchIn(lowNx)) {
+            val rest0 = lowNx
+                .replace(Regex("(?<![a-z0-9])(no|na|do|da|de|pelo|pela|em|com) nx(?![a-z0-9])"), " ")
+                .replace(Regex("(?<![a-z0-9])nx(?![a-z0-9])"), " ")
+                .replace(Regex(" +"), " ")
                 .trim()
-            val rest = rest0
-                .removePrefix("abrir ")
-                .removePrefix("buscar ")
-                .removePrefix("canal ")
-                .trim()
+            val verbo = listOf("abrir", "ver", "assistir", "colocar", "buscar", "procurar", "pesquisar", "canal")
+                .firstOrNull { rest0 == it || rest0.startsWith("$it ") }
+            val rest = (if (verbo != null) rest0.removePrefix(verbo) else rest0).trim()
+            val canalConhecido = canalPorFala(rest)
             when {
-                rest0.startsWith("canal ") -> {
-                    voiceStatus.value = "Canal \"$rest\" no Saimo"
-                    saimoAbrirCanal(rest)
-                }
-                rest.isEmpty() || rest == "saimo" -> {
-                    voiceStatus.value = "Abrindo Saimo TV na TV"
+                rest.isEmpty() -> {
+                    voiceStatus.value = "Abrindo NX Connect na TV"
                     abrirSaimo()
+                    closeVitrine()
+                }
+                verbo == "canal" || canalConhecido != null ||
+                    (vitrineCanais.value.isEmpty() && (verbo == "ver" || verbo == "colocar")) -> {
+                    val nome = canalConhecido ?: rest
+                    voiceStatus.value = "Canal \"$nome\" no NX"
+                    saimoAbrirCanal(nome)
+                    closeVitrine()
                 }
                 else -> {
-                    voiceStatus.value = "Buscando \"$rest\" no Saimo"
-                    saimoBuscar(rest)
+                    voiceStatus.value = "Buscando \"$rest\""
+                    abrirBuscaUniversal(rest)
                 }
             }
             return
@@ -448,11 +1156,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val alvo = findAppByName(nome)
             if (alvo != null) {
                 voiceStatus.value = "Abrindo ${alvo.title} na TV…"
-                launchTv { tv.launchApp(alvo.id) }
+                abrirAppTv(alvo)
                 return
             }
-            voiceStatus.value = "Não encontrei o app \"$nome\" na TV — buscando no YouTube"
-            searchYouTube(nome)
+            voiceStatus.value = "Não encontrei o app \"$nome\" na TV — buscando"
+            abrirBuscaUniversal(nome)
             return
         }
 
@@ -460,13 +1168,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val alvo = findAppByMarker(low)
         if (alvo != null) {
             voiceStatus.value = "Abrindo ${alvo.title} na TV…"
-            launchTv { tv.launchApp(alvo.id) }
+            abrirAppTv(alvo)
             return
         }
 
-        // 4) padrão: busca no Saimo — o microfone da home é o controle do Saimo
-        voiceStatus.value = "Buscando \"$s\" no Saimo…"
-        saimoBuscar(s)
+        // 4) padrão: busca universal no celular (Saimo se houver, YouTube e apps da TV)
+        voiceStatus.value = "Buscando \"$s\""
+        abrirBuscaUniversal(s)
     }
 
     private fun findAppByName(nome: String): TvApp? {
@@ -648,6 +1356,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------- comandos
 
     fun sendButton(name: String) = launchTv { tv.button(name) }
+
+    /**
+     * OK segurado. Com o NX Connect aberto na TV e a ponte ligada, pede o menu de opções
+     * (o mesmo do OK longo do controle da LG). Se a TV não abrir menu, vale como OK normal.
+     */
+    fun okLongo() = launchTv {
+        if (tv.foregroundApp.value == saimoAppId && ponte?.conectado() == true) {
+            // dentro do NX Connect: menu de opções (se a tela não tiver, não faz nada)
+            saimoPerguntar("okLongo")
+            return@launchTv
+        }
+        // fora dele (tela inicial da LG, outros apps): segura o clique até soltar o dedo
+        okSegurando = true
+        tv.segurarOk(true)
+    }
+
+    /** Dedo saiu do OK depois de um OK longo: solta o clique que está sendo segurado na TV. */
+    fun okLongoSolto() = launchTv {
+        if (okSegurando) {
+            okSegurando = false
+            tv.segurarOk(false)
+        }
+    }
+
+    @Volatile private var okSegurando = false
     fun volumeUp() = launchTv { tv.volumeUp() }
     fun volumeDown() = launchTv { tv.volumeDown() }
     fun setVolume(v: Int) = launchTv { tv.setVolume(v) }
@@ -713,3 +1446,79 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private const val UPDATE_REPO = "michellcosta/controle-lg"
     }
 }
+
+data class FilaVitrine(val titulo: String, val itens: List<ItemVitrine>)
+data class CanalTv(val nome: String, val logo: String, val categoria: String)
+data class CategoriaTv(val nome: String, val n: Int)
+
+data class ItemVitrine(
+    val titulo: String,
+    val tipo: String, // "movie", "series" ou "channel"
+    val ano: Int,
+    val capa: String,
+    val sinopse: String,
+    val categoria: String,
+    /** canais, filmes, series, animes, doramas, novelas, kids (Saimo 2.1.19+); vazio na TV antiga. */
+    val secao: String = "",
+)
+
+data class ItemEmAndamento(val item: ItemVitrine, val pos: Int, val dur: Int, val temporada: Int, val episodio: Int)
+
+data class ProgramaTv(val titulo: String, val ini: Long, val fim: Long, val desc: String = "")
+
+/** O que passa agora e o que vem a seguir num canal; [validoAte] só vale para "sem guia" (tenta de novo depois). */
+data class EpgCanal(val agora: ProgramaTv?, val seguinte: ProgramaTv?, val validoAte: Long = 0L)
+
+data class ProgramaCanal(val canal: String, val logo: String, val categoria: String, val titulo: String, val ini: Long, val fim: Long)
+
+data class CanalAgora(
+    val canal: String,
+    val logo: String,
+    val agora: String,
+    val proximo: String,
+    val progresso: Float,
+)
+
+data class JogoHoje(
+    val casa: String,
+    val fora: String,
+    val liga: String,
+    val estado: String, // "pre", "in", "post"
+    val resumo: String,
+    val placar: String,
+    val canal: String,
+    val inicio: Long,
+    val casaLogo: String = "",
+    val foraLogo: String = "",
+    val ligaLogo: String = "",
+    val canalLogo: String = "",
+    val fim: Long = 0,
+)
+
+data class DetalheTv(
+    val titulo: String,
+    val tipo: String,
+    val ano: Int = 0,
+    val capa: String = "",
+    val sinopse: String = "",
+    val generos: String = "",
+    val nota: Double = 0.0,
+    val classificacao: String = "",
+    val favorito: Boolean = false,
+    val audios: List<String> = emptyList(),
+    val fontes: Int = 0,
+    val episodios: List<EpisodioTv> = emptyList(),
+    val carregado: Boolean = false,
+)
+data class EpisodioTv(val i: Int, val temporada: Int, val numero: Int, val titulo: String)
+data class EpisodiosTv(val serie: String, val atual: Int, val lista: List<EpisodioTv>)
+data class FonteTv(val i: Int, val rotulo: String, val ativa: Boolean)
+data class LegendaTv(val id: String, val rotulo: String, val ativa: Boolean)
+data class FaixasTv(
+    val fontes: List<FonteTv>,
+    val legendas: List<LegendaTv>,
+    val legendaLigada: Boolean,
+    val atraso: Double,
+    val podeLegenda: Boolean,
+)
+data class ContinuarAssistindo(val titulo: String, val pos: Int, val dur: Int, val capa: String)

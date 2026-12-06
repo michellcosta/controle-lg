@@ -489,10 +489,22 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     private suspend fun subscribeVolume() {
         subscribe("ssap://audio/getVolume") { p ->
-            volume.value = VolumeState(
-                volume = p.optInt("volume", volume.value.volume),
-                muted = p.optBoolean("muted", volume.value.muted),
-            )
+            // webOS novo manda tudo dentro de volumeStatus; o antigo, na raiz
+            val vs = p.optJSONObject("volumeStatus")
+            val atual = volume.value
+            val v = when {
+                p.has("volume") -> p.optInt("volume", atual.volume)
+                vs != null && vs.has("volume") -> vs.optInt("volume", atual.volume)
+                else -> atual.volume
+            }
+            val m = when {
+                p.has("muted") -> p.optBoolean("muted", atual.muted)
+                vs != null && vs.has("muteStatus") -> vs.optBoolean("muteStatus", atual.muted)
+                vs != null && vs.has("mute") -> vs.optBoolean("mute", atual.muted)
+                p.has("mute") -> p.optBoolean("mute", atual.muted)
+                else -> atual.muted
+            }
+            volume.value = VolumeState(volume = v, muted = m)
         }
     }
 
@@ -596,6 +608,15 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         return pointer.button(name)
     }
 
+    /**
+     * Segura (ou solta) o clique do ponteiro, como o botão OK do Magic Remote.
+     * É o que a TV entende como "pressionar e segurar" (ex.: editar apps na tela inicial).
+     */
+    suspend fun segurarOk(baixo: Boolean): Boolean {
+        if (!ensurePointerSocket()) return false
+        return pointer.move(0, 0, baixo)
+    }
+
     suspend fun powerOff() {
         // TV vai derrubar o socket ao desligar: não reconectar automaticamente
         manualClose = true
@@ -644,7 +665,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     /** Lança o Saimo TV com uma ordem (JSON em params do webOS). */
     suspend fun launchSaimo(params: JSONObject): JSONObject? =
-        launchApp("com.saimo.tv", params)
+        launchApp("com.nxconnect.tv", params)
 
     suspend fun listApps(): List<TvApp> {
         // listLaunchPoints pode ser lento em TV com muitos apps / Wi-Fi fraca

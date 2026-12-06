@@ -1,5 +1,6 @@
 package com.michelloliveira.controlelg.ui
 
+import androidx.compose.material.icons.filled.ChevronRight
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -26,6 +27,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
+import androidx.compose.ui.graphics.drawscope.rotate as girar
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -120,9 +130,11 @@ import com.michelloliveira.controlelg.ui.components.BrandYouTube
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
+import com.michelloliveira.controlelg.ui.components.PressGlowAlpha
 import com.michelloliveira.controlelg.ui.components.StaggerIn
 import com.michelloliveira.controlelg.ui.components.hapticTap
 import com.michelloliveira.controlelg.ui.components.pressHaptic
+import com.michelloliveira.controlelg.ui.components.pressSpec
 import com.michelloliveira.controlelg.ui.components.pressScale
 import com.michelloliveira.controlelg.ui.theme.EaseInOut
 import com.michelloliveira.controlelg.ui.theme.EaseOut
@@ -150,20 +162,9 @@ fun RemoteScreen(vm: AppViewModel) {
     val volume by vm.tv.volume.collectAsState()
     val magicMode by vm.magicMode.collectAsState()
     val hintsDone by vm.touchpadHintsDone.collectAsState()
-    val ytResults by vm.ytResults.collectAsState()
     val voiceStatus by vm.voiceStatus.collectAsState()
     val featuredIds by vm.featuredIds.collectAsState()
     val pillsHintDone by vm.pillsHintDone.collectAsState()
-
-    // voz da home: roteia para YouTube / Saimo / abrir apps
-    val speechLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { res ->
-        val spoken = res.data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-        if (!spoken.isNullOrBlank()) vm.handleVoiceCommand(spoken)
-    }
 
     var volumeSheet by remember { mutableStateOf(false) }
     var confirmPowerOff by remember { mutableStateOf(false) }
@@ -226,7 +227,7 @@ fun RemoteScreen(vm: AppViewModel) {
                     ) { confirmPowerOff = true },
                 contentAlignment = Alignment.Center,
             ) {
-                PressGlow(powerInteraction, Modifier.matchParentSize(), maxAlpha = 0.5f, shape = CircleShape)
+                PressGlow(powerInteraction, Modifier.matchParentSize(), shape = CircleShape)
                 if (waking) {
                     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                 } else {
@@ -309,25 +310,8 @@ fun RemoteScreen(vm: AppViewModel) {
                     modifier = Modifier.size(midCircle * 0.42f),
                 )
             }
-            CircleButton(midCircle, onClick = {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                    )
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                    putExtra(
-                        RecognizerIntent.EXTRA_PROMPT,
-                        "Ex.: “patrulha canina no saimo” ou “notícias do flamengo no youtube”",
-                    )
-                }
-                try {
-                    speechLauncher.launch(intent)
-                } catch (_: ActivityNotFoundException) {
-                    // celular sem app de reconhecimento de voz (crashava aqui)
-                    vm.voiceStatus.value = "Nenhum serviço de voz instalado neste celular"
-                }
-            }) {
+            // abre a busca universal já ouvindo; os resultados aparecem lá, não na home
+            CircleButton(midCircle, onClick = { vm.openVitrine(escutar = true) }) {
                 Icon(
                     Icons.Filled.Mic,
                     contentDescription = "Buscar falando",
@@ -432,15 +416,18 @@ fun RemoteScreen(vm: AppViewModel) {
                         onClick = { vm.pointerClick() },
                     )
                 } else {
-                    Box(
+                    // o círculo se ajusta ao espaço que sobrou (nunca vira oval)
+                    BoxWithConstraints(
                         Modifier
                             .fillMaxSize()
                             .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         BigDpad(
-                            size = dpadSize.coerceAtMost(maxH * 0.8f),
+                            size = minOf(dpadSize.coerceAtMost(maxH * 0.8f), maxHeight, maxWidth),
                             onButton = { vm.sendButton(it) },
+                            onOkLongo = { vm.okLongo() },
+                            onOkLongoSolto = { vm.okLongoSolto() },
                         )
                     }
                 }
@@ -521,6 +508,7 @@ fun RemoteScreen(vm: AppViewModel) {
 
         Spacer(Modifier.height(14.dp))
 
+        SaimoAgoraCard(vm)
         // ------------------------------------------------- pílulas de apps
         val featured = remember(apps, featuredIds) { vm.featuredPills() }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -534,7 +522,7 @@ fun RemoteScreen(vm: AppViewModel) {
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 vm.markPillsHintLearned()
-                                if (app.id == "com.saimo.tv") {
+                                if (app.id == "com.nxconnect.tv") {
                                     vm.openSaimoSheet()
                                 } else {
                                     vm.openAppPicker()
@@ -604,62 +592,7 @@ fun RemoteScreen(vm: AppViewModel) {
 
         Spacer(Modifier.height(14.dp))
 
-        // voz e resultados permanecem disponíveis no overlay do YouTube (▶)
-        if (ytResults.isNotEmpty()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Resultados no YouTube",
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { vm.ytResults.value = emptyList() }) {
-                    Text("limpar")
-                }
-            }
-            ytResults.forEach { r ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            view.hapticTap()
-                            vm.playVideoOnTv(r.videoId)
-                        }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AsyncImage(
-                        model = r.thumb,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(width = 104.dp, height = 58.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            r.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            r.channel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF9AA3AE),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
+        // busca e voz vivem na folha de busca (microfone) e no overlay do YouTube (▶)
         Spacer(Modifier.height(10.dp))
 
         Spacer(Modifier.height(16.dp))
@@ -741,113 +674,180 @@ private fun StatusDot(connected: Boolean, connecting: Boolean) {
 
 // ------------------------------------------------------------------ D-pad
 
-/** D-pad grande, 100% botões: setas dentro do círculo e OK central. */
+/** Tempo segurando o OK para valer como OK longo (menu de opções do NX Connect). */
+private const val OK_LONGO_MS = 450L
+
+/**
+ * D-pad grande: o anel inteiro é o botão. O toque cai numa de 4 zonas (cima, baixo,
+ * esquerda, direita) pelo ângulo, então o alvo é o quadrante todo, não só a setinha.
+ * Segurar repete a seta (navegar em listas longas). O OK é o disco central.
+ */
 @Composable
 private fun BigDpad(
     size: androidx.compose.ui.unit.Dp,
     onButton: (String) -> Unit,
+    onOkLongo: () -> Unit = { onButton("ENTER") },
+    onOkLongoSolto: () -> Unit = {},
 ) {
+    val view = LocalView.current
+    val atual by rememberUpdatedState(onButton)
+    val atualLongo by rememberUpdatedState(onOkLongo)
+    val atualSolto by rememberUpdatedState(onOkLongoSolto)
+    var zona by remember { mutableStateOf<String?>(null) }
+    var ultima by remember { mutableStateOf("UP") }
+    val okSize = (size * 0.46f).coerceIn(80.dp, 124.dp)
+
+    // mesmo tempo e mesma curva dos outros botões (pressSpec): entra 90 ms, sai 200 ms
+    val arrowOn = zona != null && zona != "ENTER"
+    val okOn = zona == "ENTER"
+    val realce by animateFloatAsState(
+        targetValue = if (arrowOn) 1f else 0f,
+        animationSpec = pressSpec(arrowOn),
+        label = "dpadRealce",
+    )
+    val okBrilho by animateFloatAsState(
+        targetValue = if (okOn) 1f else 0f,
+        animationSpec = pressSpec(okOn),
+        label = "okBrilho",
+    )
+    val okEscala by animateFloatAsState(
+        targetValue = if (okOn) 0.94f else 1f,
+        animationSpec = pressSpec(okOn),
+        label = "okEscala",
+    )
+
     Box(
         Modifier
             .size(size)
+            .semantics { contentDescription = "Direcional" }
             .background(
                 Brush.verticalGradient(listOf(Color(0xFF1E2531), Color(0xFF141922))),
                 CircleShape,
             )
-            .border(1.dp, Stroke, CircleShape),
+            .border(1.dp, Stroke, CircleShape)
+            .pointerInput(okSize) {
+                val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                val rOk = okSize.toPx() / 2f
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val d = down.position - c
+                    val z = when {
+                        d.getDistance() <= rOk -> "ENTER"
+                        abs(d.x) > abs(d.y) -> if (d.x > 0) "RIGHT" else "LEFT"
+                        else -> if (d.y > 0) "DOWN" else "UP"
+                    }
+                    down.consume()
+                    zona = z
+                    if (z != "ENTER") ultima = z
+                    view.hapticTap()
+                    // setas disparam no toque; o OK só decide ao soltar (toque) ou ao segurar (OK longo)
+                    if (z != "ENTER") atual(z)
+                    var espera = if (z == "ENTER") OK_LONGO_MS else 380L
+                    var okLongoFeito = false
+                    try {
+                    while (true) {
+                        val ev = withTimeoutOrNull(espera) { awaitPointerEvent() }
+                        if (ev == null) {
+                            if (z == "ENTER") {
+                                if (!okLongoFeito) {
+                                    okLongoFeito = true
+                                    view.hapticTap()
+                                    atualLongo()
+                                }
+                                espera = 60_000L
+                            } else {
+                                view.hapticTap()
+                                atual(z)
+                                espera = 120L
+                            }
+                            continue
+                        }
+                        if (ev.changes.none { it.pressed }) {
+                            // soltou antes do tempo: é um toque comum no OK
+                            if (z == "ENTER" && !okLongoFeito) atual("ENTER")
+                            break
+                        }
+                        ev.changes.forEach { it.consume() }
+                    }
+                    } finally {
+                        // inclusive se o gesto for cancelado: nunca deixa o clique preso na TV
+                        if (okLongoFeito) atualSolto()
+                    }
+                    zona = null
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "UP",
-            Modifier.align(Alignment.TopCenter).padding(top = 2.dp), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropDown, "DOWN",
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "LEFT",
-            Modifier.align(Alignment.CenterStart).padding(start = 2.dp).rotate(-90f), onButton,
-        )
-        DPadArrow(
-            Icons.Filled.ArrowDropUp, "RIGHT",
-            Modifier.align(Alignment.CenterEnd).padding(end = 2.dp).rotate(90f), onButton,
-        )
+        Canvas(Modifier.matchParentSize()) {
+            val w = this.size.width
+            val centro = Offset(w / 2f, this.size.height / 2f)
+            val raio = w / 2f
+            val rOk = okSize.toPx() / 2f
+
+            // quadrante pressionado acende (some com fade ao soltar)
+            if (realce > 0.01f) {
+                val inicio = when (ultima) {
+                    "RIGHT" -> -45f
+                    "DOWN" -> 45f
+                    "LEFT" -> 135f
+                    else -> 225f
+                }
+                drawArc(
+                    color = Color.White.copy(alpha = PressGlowAlpha * realce),
+                    startAngle = inicio,
+                    sweepAngle = 90f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(w, this.size.height),
+                )
+            }
+
+            // setas: chevron arredondado no meio do anel
+            val meio = (raio + rOk) / 2f
+            val braco = w * 0.05f
+            val grossura = w * 0.017f
+            listOf("UP" to 0f, "RIGHT" to 90f, "DOWN" to 180f, "LEFT" to 270f).forEach { (nome, graus) ->
+                val a = 0.6f + if (nome == ultima) 0.4f * realce else 0f
+                girar(graus, pivot = centro) {
+                    val y = centro.y - meio
+                    val chevron = Path().apply {
+                        moveTo(centro.x - braco, y + braco * 0.55f)
+                        lineTo(centro.x, y - braco * 0.55f)
+                        lineTo(centro.x + braco, y + braco * 0.55f)
+                    }
+                    drawPath(
+                        chevron,
+                        color = Color.White.copy(alpha = a),
+                        style = DrawStroke(width = grossura, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
+            }
+        }
+
         // OK central
-        val okInteraction = remember { MutableInteractionSource() }
-        pressHaptic(okInteraction)
-        val okPressed by okInteraction.collectIsPressedAsState()
-        val okScale by animateFloatAsState(
-            targetValue = if (okPressed) 0.93f else 1f,
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-            label = "okScale",
-        )
         Box(
             Modifier
-                .size((size * 0.485f).coerceIn(84.dp, 128.dp))
+                .size(okSize)
                 .graphicsLayer {
-                    scaleX = okScale
-                    scaleY = okScale
+                    scaleX = okEscala
+                    scaleY = okEscala
                 }
                 .background(Color(0xFF242B36), CircleShape)
-                .border(1.dp, Stroke, CircleShape)
-                .clickable(
-                    interactionSource = okInteraction,
-                    indication = null,
-                ) { onButton("ENTER") },
+                .border(1.dp, Stroke, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            PressGlow(okInteraction, Modifier.matchParentSize(), maxAlpha = 0.35f, shape = CircleShape)
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color.White.copy(alpha = PressGlowAlpha * okBrilho), CircleShape),
+            )
             Text(
                 "OK",
-                fontSize = 30.sp,
+                fontSize = 28.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color.White,
             )
         }
-    }
-}
-
-@Composable
-private fun DPadArrow(
-    icon: ImageVector,
-    name: String,
-    modifier: Modifier,
-    onButton: (String) -> Unit,
-) {
-    val interaction = remember { MutableInteractionSource() }
-    pressHaptic(interaction)
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.85f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-        label = "dpadScale",
-    )
-    val tint by animateFloatAsState(
-        targetValue = if (pressed) 1f else 0.62f,
-        animationSpec = tween(120, easing = EaseOut),
-        label = "dpadTint",
-    )
-    Box(
-        modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-            ) { onButton(name) },
-        contentAlignment = Alignment.Center,
-    ) {
-        // halo branco no toque — o mesmo feedback visual dos outros botões
-        PressGlow(interaction, Modifier.size(44.dp), maxAlpha = 0.35f, shape = CircleShape)
-        Icon(
-            icon,
-            contentDescription = name,
-            tint = Color.White.copy(alpha = tint),
-            modifier = Modifier.size(30.dp),
-        )
     }
 }
 
@@ -876,7 +876,7 @@ private fun ColorPill(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        PressGlow(interaction, Modifier.matchParentSize(), maxAlpha = 0.45f, shape = shape)
+        PressGlow(interaction, Modifier.matchParentSize(), shape = shape)
     }
 }
 
@@ -1077,8 +1077,8 @@ private fun AppBrand(app: TvApp) {
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
         )
-        id.contains("saimo") || title.contains("saimo") -> Text(
-            "Saimo TV",
+        id.contains("saimo") || id.contains("nxconnect") || title.contains("saimo") || title.contains("nx connect") -> Text(
+            "NX Connect",
             color = Color.White,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
@@ -1176,5 +1176,67 @@ private fun SegmentCell(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = Color.White.copy(alpha = tint),
         )
+    }
+}
+
+/**
+ * Card do Saimo: aparece quando o Saimo está na TV, conectado, ou apenas instalado
+ * (fechado: toque abre o Saimo e já liga a ponte). Sem o app instalado, não aparece.
+ */
+@Composable
+private fun SaimoAgoraCard(vm: AppViewModel) {
+    val fg by vm.tv.foregroundApp.collectAsState()
+    val ligada by vm.ponteConectada.collectAsState()
+    val estado by vm.saimoEstado.collectAsState()
+    val apps by vm.apps.collectAsState()
+    val instalado = apps.any { it.id == "com.nxconnect.tv" }
+    if (fg != "com.nxconnect.tv" && !ligada && !instalado) return
+    val fechado = fg != "com.nxconnect.tv" && !ligada
+    val t = estado?.optJSONObject("tocando")
+    val serie = t?.optString("serie").orEmpty()
+    val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
+    val vivo = t?.optBoolean("aoVivo") == true
+    val detalhe = when {
+        fechado -> "Toque para abrir na TV"
+        !ligada -> "Conectando…"
+        t == null -> "Toque para controlar"
+        vivo -> "AO VIVO"
+        else -> "${mmss(t.optInt("pos"))} de ${mmss(t.optInt("dur"))}"
+    }
+    val cor by androidx.compose.animation.animateColorAsState(
+        if (ligada) Color(0xFF7DFFB3) else Color(0xFFF5C518),
+        androidx.compose.animation.core.tween(200, easing = EaseOut),
+        label = "saimoStatus",
+    )
+    PillButton(
+        onClick = { vm.openSaimoSheet() },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        heightDp = 60.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(cor, androidx.compose.foundation.shape.CircleShape))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    if (titulo.isNotEmpty()) titulo else "NX Connect",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    color = Color(0xFFE6EAF0),
+                )
+                Text(
+                    detalhe,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (vivo) Color(0xFF7DFFB3) else Color(0xFF9AA3AE),
+                )
+            }
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                contentDescription = "Abrir controle do NX",
+                tint = Color(0xFF9AA3AE),
+            )
+        }
     }
 }
