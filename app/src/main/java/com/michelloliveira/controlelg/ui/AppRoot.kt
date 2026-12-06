@@ -170,7 +170,7 @@ fun AppRoot(vm: AppViewModel) {
                 val estado = rememberModalBottomSheetState(
                     skipPartiallyExpanded = true,
                     confirmValueChange = { novo ->
-                        novo == SheetValue.Expanded || liberarDescida || !telaInternaAgora
+                        novo == SheetValue.Expanded || liberarDescida
                     },
                 )
                 // Se a pessoa puxou o card até o topo, ele continua em tela cheia nas outras telas.
@@ -186,19 +186,18 @@ fun AppRoot(vm: AppViewModel) {
                 }
                 val escopo = rememberCoroutineScope()
                 // telas internas (buscar, ao vivo, jogos, lista, ficha) nunca descem com o dedo: só pelo voltar; só a home do Saimo desce
-                val trava = telaInterna
+                val trava = true
                 val engole = rememberDraggableState { }
                 val travaArrasto = if (trava) Modifier.draggable(engole, Orientation.Vertical) else Modifier
                 // em tela cheia o conteúdo nunca puxa o card (nem arrasto na diagonal de uma fileira);
                 // na home só a alça desce o card
                 val travaConteudo = Modifier.draggable(engole, Orientation.Vertical)
                 ModalBottomSheet(
-                    onDismissRequest = { if (!telaInterna) vm.closeSaimoSheet() },
+                    onDismissRequest = { },
                     sheetState = estado,
+                    // o card não reage a arrasto nem a toque fora: só o Voltar o desce
                     containerColor = Color(0xFF0F131A),
-                    dragHandle = {
-                        Box(travaArrasto) { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) }
-                    },
+                    dragHandle = { Box(travaArrasto) { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) } },
                 ) {
                     // Voltar desfaz uma etapa: ficha → tela anterior → home do card → tela cheia encolhe → fecha
                     BackHandler {
