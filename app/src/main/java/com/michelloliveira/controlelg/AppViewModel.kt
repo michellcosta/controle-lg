@@ -1320,6 +1320,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------- comandos
 
     fun sendButton(name: String) = launchTv { tv.button(name) }
+
+    /**
+     * OK segurado. Com o NX Connect aberto na TV e a ponte ligada, pede o menu de opções
+     * (o mesmo do OK longo do controle da LG). Se a TV não abrir menu, vale como OK normal.
+     */
+    fun okLongo() = launchTv {
+        val noSaimo = tv.foregroundApp.value == saimoAppId && ponte?.conectado() == true
+        val abriu = noSaimo && saimoPerguntar("okLongo")?.optBoolean("abriu") == true
+        if (!abriu) tv.button("ENTER")
+    }
     fun volumeUp() = launchTv { tv.volumeUp() }
     fun volumeDown() = launchTv { tv.volumeDown() }
     fun setVolume(v: Int) = launchTv { tv.setVolume(v) }

@@ -426,6 +426,7 @@ fun RemoteScreen(vm: AppViewModel) {
                         BigDpad(
                             size = minOf(dpadSize.coerceAtMost(maxH * 0.8f), maxHeight, maxWidth),
                             onButton = { vm.sendButton(it) },
+                            onOkLongo = { vm.okLongo() },
                         )
                     }
                 }
@@ -672,6 +673,9 @@ private fun StatusDot(connected: Boolean, connecting: Boolean) {
 
 // ------------------------------------------------------------------ D-pad
 
+/** Tempo segurando o OK para valer como OK longo (menu de opções do NX Connect). */
+private const val OK_LONGO_MS = 450L
+
 /**
  * D-pad grande: o anel inteiro é o botão. O toque cai numa de 4 zonas (cima, baixo,
  * esquerda, direita) pelo ângulo, então o alvo é o quadrante todo, não só a setinha.
@@ -681,9 +685,11 @@ private fun StatusDot(connected: Boolean, connecting: Boolean) {
 private fun BigDpad(
     size: androidx.compose.ui.unit.Dp,
     onButton: (String) -> Unit,
+    onOkLongo: () -> Unit = { onButton("ENTER") },
 ) {
     val view = LocalView.current
     val atual by rememberUpdatedState(onButton)
+    val atualLongo by rememberUpdatedState(onOkLongo)
     var zona by remember { mutableStateOf<String?>(null) }
     var ultima by remember { mutableStateOf("UP") }
     val okSize = (size * 0.46f).coerceIn(80.dp, 124.dp)
@@ -731,20 +737,32 @@ private fun BigDpad(
                     zona = z
                     if (z != "ENTER") ultima = z
                     view.hapticTap()
-                    atual(z)
-                    // segurar repete a seta (o OK não repete, para não confirmar em dobro)
-                    var espera = 380L
+                    // setas disparam no toque; o OK só decide ao soltar (toque) ou ao segurar (OK longo)
+                    if (z != "ENTER") atual(z)
+                    var espera = if (z == "ENTER") OK_LONGO_MS else 380L
+                    var okLongoFeito = false
                     while (true) {
                         val ev = withTimeoutOrNull(espera) { awaitPointerEvent() }
                         if (ev == null) {
-                            if (z != "ENTER") {
+                            if (z == "ENTER") {
+                                if (!okLongoFeito) {
+                                    okLongoFeito = true
+                                    view.hapticTap()
+                                    atualLongo()
+                                }
+                                espera = 60_000L
+                            } else {
                                 view.hapticTap()
                                 atual(z)
+                                espera = 120L
                             }
-                            espera = 120L
                             continue
                         }
-                        if (ev.changes.none { it.pressed }) break
+                        if (ev.changes.none { it.pressed }) {
+                            // soltou antes do tempo: é um toque comum no OK
+                            if (z == "ENTER" && !okLongoFeito) atual("ENTER")
+                            break
+                        }
                         ev.changes.forEach { it.consume() }
                     }
                     zona = null
