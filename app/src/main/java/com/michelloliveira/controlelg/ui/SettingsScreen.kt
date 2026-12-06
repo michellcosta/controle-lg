@@ -20,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -84,6 +85,30 @@ fun SettingsScreen(vm: AppViewModel) {
                 .padding(top = 8.dp),
         ) {
             Text("Escolher apps (até 3)")
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // ------------------------------------------------ testes no navegador
+        Text("Testar o app da TV no navegador", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Abra o app da TV no navegador do notebook (mesma rede Wi-Fi), abra o console (F12) e cole o comando copiado aqui. " +
+                "A página passa a responder a este controle. Porta e senha mudam a cada abertura do app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        val area = androidx.compose.ui.platform.LocalClipboardManager.current
+        var copiado by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Boolean?>(null) }
+        OutlinedButton(
+            onClick = {
+                val cmd = vm.comandoPonteNavegador()
+                if (cmd != null) area.setText(androidx.compose.ui.text.AnnotatedString(cmd))
+                copiado = cmd != null
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            Text(when (copiado) { true -> "Comando copiado"; false -> "Sem Wi-Fi"; null -> "Copiar comando de conexão" })
         }
 
         Spacer(Modifier.height(24.dp))

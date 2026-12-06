@@ -185,6 +185,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    /**
+     * Para testar o app da TV no navegador do notebook: comando de console que liga aquela página à
+     * ponte deste celular (porta e token mudam a cada abertura do app). Null sem Wi-Fi.
+     */
+    fun comandoPonteNavegador(): String? {
+        val ip = PonteServer.ipLocal() ?: return null
+        val srv = garantirPonte()
+        return "SaimoPonte.conectar(\"ws://$ip:${srv.porta}\", \"$ponteToken\")"
+    }
+
     /** Pergunta ao Saimo (busca, guia, jogos…) pela ponte; null se sem ponte ou sem resposta. */
     suspend fun saimoPerguntar(q: String, args: JSONObject = JSONObject()): JSONObject? {
         val srv = ponte ?: return null
