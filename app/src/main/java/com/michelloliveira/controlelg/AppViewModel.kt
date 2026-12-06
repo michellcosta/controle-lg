@@ -542,7 +542,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             vitrineFavoritos.value = r.optJSONArray("favoritos")?.let { a ->
                 (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
             } ?: emptyList()
-            vitrineFavItens.value = r.optJSONArray("itens").mapObjs { itemVitrineDe(it) }
+            val daTv = r.optJSONArray("itens").mapObjs { itemVitrineDe(it) }
+            // a TV só devolveu o nome (canal que não achou na hora): se é um canal ao vivo conhecido, volta a ser canal
+            val canaisConhecidos = vitrineCanais.value.associateBy { chaveFala(it.nome) }
+            val ajustados = daTv.map { f ->
+                val c = canaisConhecidos[chaveFala(f.titulo)]
+                if (f.tipo != "channel" && f.capa.isBlank() && c != null) ItemVitrine(c.nome, "channel", 0, c.logo, "", c.categoria) else f
+            }
+            // canal favoritado agora há pouco que a TV ainda não refletiu não some da lista
+            val locais = vitrineFavItens.value.filter { l -> l.tipo == "channel" && ajustados.none { it.titulo == l.titulo } && l.titulo in vitrineFavoritos.value }
+            vitrineFavItens.value = ajustados + locais
             vitrineContinuarLista.value = r.optJSONArray("continuarLista").mapObjs {
                 ItemEmAndamento(
                     item = itemVitrineDe(it),
