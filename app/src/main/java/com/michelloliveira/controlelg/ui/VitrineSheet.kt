@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -271,6 +272,10 @@ internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Bo
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF1C2330)),
     ) {
+        if (url.isBlank() && !logo) {
+            // sem capa no acervo: um ícone discreto no lugar do retângulo vazio
+            Icon(Icons.Filled.Movie, null, tint = Color(0x44FFFFFF), modifier = Modifier.align(Alignment.Center).size((largura.value * 0.4f).dp))
+        }
         if (url.isNotBlank()) {
             // pôster preenche (Crop); logo de canal aparece inteiro (Fit) com respiro, nunca cortado
             AsyncImage(
