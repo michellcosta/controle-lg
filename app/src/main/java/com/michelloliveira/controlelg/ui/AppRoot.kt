@@ -191,7 +191,7 @@ fun AppRoot(vm: AppViewModel) {
                 val travaArrasto = if (trava) Modifier.draggable(engole, Orientation.Vertical) else Modifier
                 // em tela cheia o conteúdo nunca puxa o card (nem arrasto na diagonal de uma fileira);
                 // na home só a alça desce o card
-                val travaConteudo = if (cheio || telaInterna) Modifier.draggable(engole, Orientation.Vertical) else Modifier
+                val travaConteudo = Modifier.draggable(engole, Orientation.Vertical)
                 ModalBottomSheet(
                     onDismissRequest = { if (!telaInterna) vm.closeSaimoSheet() },
                     sheetState = estado,
