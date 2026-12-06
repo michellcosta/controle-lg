@@ -70,6 +70,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -231,6 +238,8 @@ private fun SaimoHome(vm: AppViewModel) {
         val epgMapa by vm.vitrineEpg.collectAsState()
         val favItens by vm.vitrineFavItens.collectAsState()
         val guiaMapa by vm.vitrineGuia.collectAsState()
+        val emAndamento by vm.vitrineContinuarLista.collectAsState()
+        val continuarUm by vm.vitrineContinuar.collectAsState()
         var agoraMs by remember { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) {
             vm.vitrineCarregarLista()
@@ -249,6 +258,11 @@ private fun SaimoHome(vm: AppViewModel) {
                 epg = epgMapa[canalVivo], agoraMs = agoraMs,
                 favorito = canalFav,
                 guia = guiaMapa[canalVivo],
+                continuarTitulo = emAndamento.firstOrNull()?.item?.titulo ?: continuarUm?.titulo,
+                onContinuar = {
+                    val e = emAndamento.firstOrNull()
+                    if (e != null) vm.saimoRetomar(e) else vm.saimoContinuar()
+                },
                 onAbrirGuia = { if (canalVivo.isNotBlank()) vm.vitrineCarregarGuia(canalVivo) },
                 onFavoritar = {
                     vm.vitrineMarcarFavoritoCanal(
@@ -356,12 +370,15 @@ private fun AgoraTocando(
     onFavoritar: () -> Unit = {},
     guia: List<ProgramaTv>? = null,
     onAbrirGuia: () -> Unit = {},
+    continuarTitulo: String? = null,
+    onContinuar: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(22.dp)
     var aberto by remember { mutableStateOf(false) }
+    var programasAbertos by remember { mutableStateOf(setOf<Long>()) }
     val temEpg = t?.optBoolean("aoVivo") == true && programaNoAr(epg, agoraMs) != null
     // trocou de canal: recolhe
-    LaunchedEffect(t?.optString("titulo")) { aberto = false }
+    LaunchedEffect(t?.optString("titulo")) { aberto = false; programasAbertos = emptySet() }
     // filme/série: a capa vira o fundo do cartão, escurecida para o texto continuar legível
     val capaFundo = t?.takeIf { !it.optBoolean("aoVivo") }?.optString("logo").orEmpty()
     val ctxCapa = androidx.compose.ui.platform.LocalContext.current
@@ -427,6 +444,20 @@ private fun AgoraTocando(
                 style = MaterialTheme.typography.bodySmall,
                 color = TextoSuave,
             )
+            if (ligada && continuarTitulo != null) {
+                Spacer(Modifier.height(6.dp))
+                PillButton(onClick = onContinuar, modifier = Modifier.fillMaxWidth(), heightDp = 48.dp) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Mint, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Continuar: $continuarTitulo", style = MaterialTheme.typography.labelLarge, color = Texto, maxLines = 1)
+                    }
+                }
+            }
             return@Column
         }
         val serie = t.optString("serie")
@@ -505,9 +536,30 @@ private fun AgoraTocando(
                         Text("Sem mais programas na grade.", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
                     } else {
                         proximos.forEach { p ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(horaCurta(p.ini), style = MaterialTheme.typography.labelMedium, color = Mint)
-                                Text(p.titulo, style = MaterialTheme.typography.bodySmall, color = Texto, maxLines = 2, modifier = Modifier.weight(1f))
+                            val aberta = p.ini in programasAbertos
+                            Column(
+                                Modifier.fillMaxWidth().clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { programasAbertos = if (aberta) programasAbertos - p.ini else programasAbertos + p.ini },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(horaCurta(p.ini), style = MaterialTheme.typography.labelMedium, color = Mint)
+                                    Text(p.titulo, style = MaterialTheme.typography.bodySmall, color = Texto, maxLines = if (aberta) 4 else 2, modifier = Modifier.weight(1f))
+                                }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = aberta,
+                                    enter = androidx.compose.animation.expandVertically(tween(180, easing = EaseOut)) + fadeIn(tween(180)),
+                                    exit = androidx.compose.animation.shrinkVertically(tween(150, easing = EaseOut)) + fadeOut(tween(100)),
+                                ) {
+                                    Text(
+                                        "${horaCurta(p.ini)}–${horaCurta(p.fim)}" + (p.desc.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "\nSem descrição na grade."),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextoSuave,
+                                        modifier = Modifier.padding(start = 46.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -649,17 +701,65 @@ private fun FaixaMarcas(marcas: org.json.JSONArray?, dur: Int) {
     }
 }
 
-/** Volume da TV sem sair da home do NX. */
+/** Volume da TV sem sair da home do NX: segurar repete; o mudo mostra o estado. */
 @Composable
 private fun ControlesVolume(vm: AppViewModel) {
+    val vol by vm.tv.volume.collectAsState()
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Top,
     ) {
-        BotaoRotulado(Icons.Filled.VolumeDown, "Diminuir volume", "Volume −", 56.dp) { vm.volumeDown() }
-        BotaoRotulado(Icons.Filled.VolumeOff, "Mudo", "Mudo", 56.dp) { vm.toggleMute() }
-        BotaoRotulado(Icons.Filled.VolumeUp, "Aumentar volume", "Volume +", 56.dp) { vm.volumeUp() }
+        BotaoVolume(Icons.Filled.VolumeDown, "Diminuir volume", "Volume −", repetir = true) { vm.volumeDown() }
+        BotaoVolume(
+            if (vol.muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+            if (vol.muted) "Tirar do mudo" else "Mudo",
+            if (vol.muted) "Sem som" else "Mudo · ${vol.volume}",
+            tint = if (vol.muted) Ambar else Texto,
+        ) { vm.toggleMute() }
+        BotaoVolume(Icons.Filled.VolumeUp, "Aumentar volume", "Volume +", repetir = true) { vm.volumeUp() }
+    }
+}
+
+/** Botão de volume: toca uma vez e, segurando, repete a cada 120 ms depois de 400 ms. */
+@Composable
+private fun BotaoVolume(
+    icone: ImageVector,
+    descricao: String,
+    rotulo: String,
+    tint: Color = Texto,
+    repetir: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val agir by androidx.compose.runtime.rememberUpdatedState(onClick)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(
+            Modifier
+                .semantics { contentDescription = descricao }
+                .then(
+                    if (repetir) Modifier.pointerInput(Unit) {
+                        coroutineScope {
+                            awaitEachGesture {
+                                awaitFirstDown(pass = PointerEventPass.Initial)
+                                val repete = launch {
+                                    delay(400)
+                                    while (true) { agir(); delay(120) }
+                                }
+                                // observa sem consumir: o toque simples continua no CircleButton
+                                do {
+                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                } while (ev.changes.any { it.pressed })
+                                repete.cancel()
+                            }
+                        }
+                    } else Modifier,
+                ),
+        ) {
+            CircleButton(sizeDp = 56.dp, onClick = onClick) {
+                Icon(icone, null, tint = tint, modifier = Modifier.size(28.dp))
+            }
+        }
+        Text(rotulo, style = MaterialTheme.typography.labelSmall, color = if (tint == Texto) TextoSuave else tint, textAlign = TextAlign.Center)
     }
 }
 

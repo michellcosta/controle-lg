@@ -489,10 +489,22 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     private suspend fun subscribeVolume() {
         subscribe("ssap://audio/getVolume") { p ->
-            volume.value = VolumeState(
-                volume = p.optInt("volume", volume.value.volume),
-                muted = p.optBoolean("muted", volume.value.muted),
-            )
+            // webOS novo manda tudo dentro de volumeStatus; o antigo, na raiz
+            val vs = p.optJSONObject("volumeStatus")
+            val atual = volume.value
+            val v = when {
+                p.has("volume") -> p.optInt("volume", atual.volume)
+                vs != null && vs.has("volume") -> vs.optInt("volume", atual.volume)
+                else -> atual.volume
+            }
+            val m = when {
+                p.has("muted") -> p.optBoolean("muted", atual.muted)
+                vs != null && vs.has("muteStatus") -> vs.optBoolean("muteStatus", atual.muted)
+                vs != null && vs.has("mute") -> vs.optBoolean("mute", atual.muted)
+                p.has("mute") -> p.optBoolean("mute", atual.muted)
+                else -> atual.muted
+            }
+            volume.value = VolumeState(volume = v, muted = m)
         }
     }
 
