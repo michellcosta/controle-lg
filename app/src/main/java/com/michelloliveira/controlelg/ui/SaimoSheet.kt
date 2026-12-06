@@ -170,12 +170,27 @@ fun SaimoSheetContent(vm: AppViewModel) {
         !temSaimo -> 1
         else -> aba
     }
+    val deslocamento = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
     AnimatedContent(
         modifier = if (LocalCardCheio.current) Modifier.fillMaxHeight() else Modifier,
         targetState = tela,
         transitionSpec = {
-            (fadeIn(tween(180, delayMillis = 60, easing = EaseOut)) togetherWith fadeOut(tween(110, easing = EaseOut)))
-                .using(SizeTransform(clip = true) { _, _ -> tween(220, easing = EaseOut) })
+            // direção conta: ficha sobe de baixo; ir adiante entra pela direita; voltar para a home, pela esquerda.
+            // Deslocamentos curtos (16 dp) + fade rápido: a troca é sentida, não vista.
+            val de = initialState
+            val para = targetState
+            val entra = tween<Float>(180, delayMillis = 60, easing = EaseOut)
+            val sai = tween<Float>(110, easing = EaseOut)
+            val mov = tween<androidx.compose.ui.unit.IntOffset>(240, easing = EaseOut)
+            val movSai = tween<androidx.compose.ui.unit.IntOffset>(180, easing = EaseOut)
+            when {
+                para == 100 -> (fadeIn(entra) + androidx.compose.animation.slideInVertically(mov) { 2 * deslocamento }) togetherWith fadeOut(sai)
+                de == 100 -> fadeIn(entra) togetherWith (fadeOut(sai) + androidx.compose.animation.slideOutVertically(movSai) { 2 * deslocamento })
+                para == 0 -> (fadeIn(entra) + androidx.compose.animation.slideInHorizontally(mov) { -deslocamento }) togetherWith
+                    (fadeOut(sai) + androidx.compose.animation.slideOutHorizontally(movSai) { deslocamento })
+                else -> (fadeIn(entra) + androidx.compose.animation.slideInHorizontally(mov) { deslocamento }) togetherWith
+                    (fadeOut(sai) + androidx.compose.animation.slideOutHorizontally(movSai) { -deslocamento })
+            }.using(SizeTransform(clip = true) { _, _ -> tween(220, easing = EaseOut) })
         },
         label = "telaCard",
     ) { t ->
