@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -164,7 +165,9 @@ fun AppRoot(vm: AppViewModel) {
                 val telaInternaAgora by rememberUpdatedState(telaInterna)
                 // só o Voltar (liberado aqui) pode descer o card numa tela interna; o dedo nunca
                 var liberarDescida by remember { mutableStateOf(false) }
+                // sem estado "metade": o card abre sempre em tela cheia
                 val estado = rememberModalBottomSheetState(
+                    skipPartiallyExpanded = true,
                     confirmValueChange = { novo ->
                         novo == SheetValue.Expanded || liberarDescida || !telaInternaAgora
                     },
@@ -201,7 +204,6 @@ fun AppRoot(vm: AppViewModel) {
                         when {
                             detalhe != null -> vm.vitrineFecharDetalhe()
                             temSaimo && aba != 0 -> vm.vitrineAba.value = 0
-                            cheio -> escopo.launch { liberarDescida = true; estado.partialExpand(); liberarDescida = false }
                             // desce animado e só então tira o card
                             else -> escopo.launch { liberarDescida = true; estado.hide(); vm.closeSaimoSheet() }
                         }
