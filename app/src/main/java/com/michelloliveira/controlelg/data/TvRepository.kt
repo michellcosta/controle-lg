@@ -1,6 +1,8 @@
 package com.michelloliveira.controlelg.data
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 /**
@@ -50,8 +52,121 @@ class TvRepository(context: Context) {
         prefs.edit()
             .remove(KEY_IP).remove(KEY_TLS)
             .remove(KEY_CLIENT_KEY).remove(KEY_PAIRED)
-            .remove(KEY_MACS).remove(KEY_MODEL)
+            .remove(KEY_MACS).remove(KEY_MODEL).remove(KEY_PERFIL_ATUAL)
             .apply()
+    }
+
+    // ------------------------------------------------------ TVs salvas (perfis)
+
+    /** TV com apelido: identificada pelo uuid da TV (e o IP é só o último visto). */
+    data class TvPerfil(
+        val id: String,
+        val nome: String,
+        val ip: String,
+        val uuid: String?,
+        val macs: Set<String>,
+        val clientKey: String?,
+        val modelo: String?,
+        val tls: Boolean,
+        val ultimoUso: Long,
+    )
+
+    var perfis: List<TvPerfil>
+        get() {
+            val bruto = prefs.getString(KEY_PERFIS, null) ?: return emptyList()
+            return try {
+                val arr = JSONArray(bruto)
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val macs = o.optJSONArray("macs")?.let { m -> (0 until m.length()).map { m.optString(it) }.toSet() } ?: emptySet()
+                    TvPerfil(
+                        id = o.optString("id").ifEmpty { return@mapNotNull null },
+                        nome = o.optString("nome"),
+                        ip = o.optString("ip"),
+                        uuid = o.optString("uuid").takeIf { it.isNotEmpty() },
+                        macs = macs,
+                        clientKey = o.optString("clientKey").takeIf { it.isNotEmpty() },
+                        modelo = o.optString("modelo").takeIf { it.isNotEmpty() },
+                        tls = o.optBoolean("tls", true),
+                        ultimoUso = o.optLong("ultimoUso"),
+                    )
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        set(v) {
+            val arr = JSONArray()
+            v.forEach { p ->
+                arr.put(
+                    JSONObject()
+                        .put("id", p.id).put("nome", p.nome).put("ip", p.ip)
+                        .put("uuid", p.uuid ?: "").put("macs", JSONArray(p.macs.toList()))
+                        .put("clientKey", p.clientKey ?: "").put("modelo", p.modelo ?: "")
+                        .put("tls", p.tls).put("ultimoUso", p.ultimoUso),
+                )
+            }
+            prefs.edit().putString(KEY_PERFIS, arr.toString()).apply()
+        }
+
+    /** Perfil em uso agora (os campos tvIp/clientKey/... acima são sempre os dele). */
+    var perfilAtualId: String?
+        get() = prefs.getString(KEY_PERFIL_ATUAL, null)
+        set(v) = prefs.edit().putString(KEY_PERFIL_ATUAL, v).apply()
+
+    val perfilAtual: TvPerfil? get() = perfilAtualId?.let { id -> perfis.firstOrNull { it.id == id } }
+
+    /** Grava no perfil em uso o que a conexão aprendeu (IP, chave, MACs, modelo). */
+    fun salvarAtualNoPerfil() {
+        val id = perfilAtualId ?: return
+        val ip = tvIp ?: return
+        perfis = perfis.map { p ->
+            if (p.id != id) p else p.copy(
+                ip = ip, clientKey = clientKey ?: p.clientKey, macs = macAddresses.ifEmpty { p.macs },
+                modelo = modelName ?: p.modelo, tls = useTls, ultimoUso = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    /** Cria o perfil da TV conectada agora, com o nome escolhido, e o torna o atual. */
+    fun criarPerfil(nome: String, uuid: String?): TvPerfil {
+        val p = TvPerfil(
+            id = UUID.randomUUID().toString(), nome = nome.trim(), ip = tvIp.orEmpty(), uuid = uuid,
+            macs = macAddresses, clientKey = clientKey, modelo = modelName, tls = useTls,
+            ultimoUso = System.currentTimeMillis(),
+        )
+        perfis = perfis + p
+        perfilAtualId = p.id
+        return p
+    }
+
+    /** Passa a usar este perfil: copia os dados dele para os campos da conexão. */
+    fun ativarPerfil(p: TvPerfil, ip: String = p.ip) {
+        tvIp = ip
+        clientKey = p.clientKey
+        macAddresses = p.macs
+        modelName = p.modelo
+        useTls = p.tls
+        isPaired = !p.clientKey.isNullOrEmpty()
+        perfilAtualId = p.id
+        perfis = perfis.map { if (it.id == p.id) it.copy(ip = ip, ultimoUso = System.currentTimeMillis()) else it }
+    }
+
+    /** Prepara os campos para uma TV nova (ainda sem perfil): nada herdado da anterior. */
+    fun iniciarTvNova(ip: String) {
+        prefs.edit()
+            .remove(KEY_CLIENT_KEY).remove(KEY_PAIRED).remove(KEY_MACS).remove(KEY_MODEL)
+            .putString(KEY_IP, ip).remove(KEY_PERFIL_ATUAL)
+            .apply()
+    }
+
+    fun renomearPerfil(id: String, nome: String) {
+        perfis = perfis.map { if (it.id == id) it.copy(nome = nome.trim()) else it }
+    }
+
+    fun removerPerfil(id: String) {
+        perfis = perfis.filterNot { it.id == id }
+        if (perfilAtualId == id) forgetTv()
     }
 
     // ---------------------------------------------------------------- UI
@@ -128,6 +243,8 @@ class TvRepository(context: Context) {
 
     private companion object {
         const val KEY_IP = "tv_ip"
+        const val KEY_PERFIS = "tv_perfis"
+        const val KEY_PERFIL_ATUAL = "tv_perfil_atual"
         const val KEY_TLS = "tv_tls"
         const val KEY_CLIENT_KEY = "tv_client_key"
         const val KEY_MACS = "tv_macs"

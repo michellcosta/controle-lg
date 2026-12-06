@@ -37,7 +37,10 @@ fun SettingsScreen(vm: AppViewModel) {
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
     ) {
-        Text("TV pareada", style = MaterialTheme.typography.titleMedium)
+        Text("Minhas TVs", style = MaterialTheme.typography.titleMedium)
+        GerenciarTvs(vm)
+        Spacer(Modifier.height(16.dp))
+        Text("TV em uso", style = MaterialTheme.typography.titleMedium)
 
         Card(
             Modifier
@@ -57,7 +60,7 @@ fun SettingsScreen(vm: AppViewModel) {
         Spacer(Modifier.height(16.dp))
 
         Button(onClick = { vm.forgetTv() }, modifier = Modifier.fillMaxWidth()) {
-            Text("Trocar de TV (esquecer pareamento)")
+            Text("Adicionar outra TV")
         }
 
         Spacer(Modifier.height(24.dp))

@@ -851,6 +851,112 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val discovering = MutableStateFlow(false)
     val discovered = MutableStateFlow<List<DiscoveredTv>>(emptyList())
 
+    // ---------------------------------------------------------- TVs salvas (perfis)
+
+    val perfis = MutableStateFlow(repo.perfis)
+    val perfilAtualId = MutableStateFlow(repo.perfilAtualId)
+
+    /** true = pedir o nome da TV recém-conectada (obrigatório). */
+    val pedirNome = MutableStateFlow(false)
+    private var uuidPendente: String? = null
+    private var autoBusy = false
+    private var modoAdicionar = false
+
+    /** Nome da TV em uso (apelido), ou o modelo se ainda não tiver perfil. */
+    val nomeTvAtual: String? get() = perfis.value.firstOrNull { it.id == perfilAtualId.value }?.nome
+
+    private fun recarregarPerfis() {
+        perfis.value = repo.perfis
+        perfilAtualId.value = repo.perfilAtualId
+    }
+
+    fun confirmarNome(nome: String) {
+        val limpo = nome.trim()
+        if (limpo.isEmpty()) return
+        repo.criarPerfil(limpo, uuidPendente)
+        pedirNome.value = false
+        recarregarPerfis()
+    }
+
+    fun renomearPerfil(id: String, nome: String) {
+        if (nome.isBlank()) return
+        repo.renomearPerfil(id, nome)
+        recarregarPerfis()
+    }
+
+    fun apagarPerfil(id: String) {
+        val eraAtual = repo.perfilAtualId == id
+        if (eraAtual) { tv.disconnect(); apps.value = emptyList(); channels.value = emptyList() }
+        repo.removerPerfil(id)
+        recarregarPerfis()
+        if (eraAtual) { showApps.value = false; showSettings.value = false; discover() }
+    }
+
+    /** Troca para uma TV salva (IP novo se a descoberta achou outro). */
+    fun trocarPara(id: String, ip: String? = null) {
+        val p = repo.perfis.firstOrNull { it.id == id } ?: return
+        modoAdicionar = false
+        tv.disconnect()
+        apps.value = emptyList()
+        channels.value = emptyList()
+        showApps.value = false
+        showSettings.value = false
+        repo.ativarPerfil(p, ip ?: p.ip)
+        recarregarPerfis()
+        viewModelScope.launch { tv.connect(repo.tvIp!!) }
+    }
+
+    /** "Adicionar TV": desconecta e abre a busca, sem apagar as salvas. */
+    fun adicionarTv() {
+        tv.disconnect()
+        apps.value = emptyList()
+        channels.value = emptyList()
+        showApps.value = false
+        showSettings.value = false
+        modoAdicionar = true
+        repo.perfilAtualId = null
+        repo.forgetTv()
+        recarregarPerfis()
+        discover()
+    }
+
+    /**
+     * Na abertura / ao voltar: tenta a TV usada por último; se não responde
+     * (outro local), procura na rede e liga na primeira TV salva encontrada.
+     */
+    fun autoConectar() {
+        if (autoBusy || waking.value || modoAdicionar) return
+        val salvos = repo.perfis
+        if (salvos.isEmpty()) { if (repo.hasSavedTv) connectToSaved(); return }
+        autoBusy = true
+        viewModelScope.launch {
+            try {
+                val atual = repo.perfilAtual ?: salvos.maxByOrNull { it.ultimoUso }!!
+                if (atual.ip.isNotEmpty() && tv.probeAlive(atual.ip)) {
+                    repo.ativarPerfil(atual); recarregarPerfis()
+                    tv.connect(atual.ip)
+                    return@launch
+                }
+                discovering.value = true
+                val achadas = try { Ssdp.discover(getApplication(), 3000) } catch (_: Exception) { emptyList() }
+                discovered.value = achadas
+                discovering.value = false
+                val ordem = repo.perfis.sortedByDescending { it.ultimoUso }
+                for (p in ordem) {
+                    val hit = achadas.firstOrNull { (p.uuid != null && it.uuid == p.uuid) || it.ip == p.ip }
+                    if (hit != null) {
+                        repo.ativarPerfil(p, hit.ip); recarregarPerfis()
+                        tv.connect(hit.ip)
+                        return@launch
+                    }
+                }
+            } finally {
+                discovering.value = false
+                autoBusy = false
+            }
+        }
+    }
+
     val savedModelName get() = repo.modelName
     val savedIp get() = repo.tvIp
     val savedMacs get() = repo.macAddresses
@@ -865,11 +971,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val ytLink = MutableStateFlow("")
 
     init {
-        if (repo.hasSavedTv) connectToSaved()
+        autoConectar()
         // ao conectar, carrega apps (pílulas Netflix/YouTube/Prime + grid)
         viewModelScope.launch {
             tv.state.collect { s ->
                 if (s is TvConnectionState.Connected && apps.value.isEmpty()) loadApps()
+                if (s is TvConnectionState.Connected) {
+                    if (repo.perfilAtualId == null) {
+                        pedirNome.value = true
+                    } else {
+                        repo.salvarAtualNoPerfil(); recarregarPerfis()
+                        // os MACs chegam alguns segundos depois de conectar
+                        launch { delay(4000); if (tv.state.value is TvConnectionState.Connected) { repo.salvarAtualNoPerfil(); recarregarPerfis() } }
+                    }
+                }
                 // conexão caiu: fecha overlays dependentes da TV — sem
                 // "fantasmas" que reaparecem ao reconectar e sem sheet
                 // aberto por cima da tela de conexão
@@ -1244,6 +1359,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             state is TvConnectionState.WaitingPin ||
             state is TvConnectionState.WaitingPairing
         ) return
+        if (repo.perfis.isNotEmpty() && (state is TvConnectionState.Disconnected || state is TvConnectionState.Failed)) {
+            autoConectar()
+            return
+        }
         viewModelScope.launch { tv.ensureAlive() }
     }
 
@@ -1253,9 +1372,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectTo(ip: String) {
+        val alvo = ip.trim()
+        modoAdicionar = false
+        val uuid = discovered.value.firstOrNull { it.ip == alvo }?.uuid
         viewModelScope.launch {
-            repo.tvIp = ip.trim()
-            tv.connect(repo.tvIp!!)
+            val salvo = repo.perfis.firstOrNull { (uuid != null && it.uuid == uuid) || it.ip == alvo }
+            if (salvo != null) {
+                repo.ativarPerfil(salvo, alvo)
+            } else if (repo.perfilAtualId != null || alvo != repo.tvIp) {
+                repo.iniciarTvNova(alvo)   // TV nova: não herda chave/MAC da anterior
+                uuidPendente = uuid
+            } else {
+                repo.tvIp = alvo
+                uuidPendente = uuid
+            }
+            recarregarPerfis()
+            tv.connect(alvo)
         }
     }
 
@@ -1435,16 +1567,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------- ajustes
 
-    fun forgetTv() {
-        tv.disconnect()
-        repo.forgetTv()
-        apps.value = emptyList()
-        channels.value = emptyList()
-        discovered.value = emptyList()
-        showApps.value = false
-        showSettings.value = false
-        discover()
-    }
+    /** "Trocar de TV": solta a atual mas mantém as TVs salvas. */
+    fun forgetTv() = adicionarTv()
 
     private fun launchTv(block: suspend () -> Unit) {
         if (tv.state.value !is TvConnectionState.Connected) return

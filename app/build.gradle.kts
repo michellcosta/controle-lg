@@ -48,6 +48,15 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
+    // APK com nome claro (controle-lg-1.0.9.apk) em vez de app-release.apk / app-debug.apk
+    applicationVariants.all {
+        val v = this
+        v.outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                if (v.buildType.name == "release") "controle-lg-${v.versionName}.apk"
+                else "controle-lg-${v.versionName}-${v.buildType.name}.apk"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

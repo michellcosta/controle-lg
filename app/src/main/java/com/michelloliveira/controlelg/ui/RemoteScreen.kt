@@ -241,10 +241,17 @@ fun RemoteScreen(vm: AppViewModel) {
             }
 
             // status central: ponto de cor + crossfade entre estados
+            val perfisSalvos by vm.perfis.collectAsState()
+            val perfilAtivo by vm.perfilAtualId.collectAsState()
+            var listaTvs by remember { mutableStateOf(false) }
+            if (listaTvs) ListaTvsDialog(vm) { listaTvs = false }
             Row(
                 Modifier
                     .weight(1f)
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = perfisSalvos.isNotEmpty()) { listaTvs = true }
+                    .padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -255,7 +262,7 @@ fun RemoteScreen(vm: AppViewModel) {
                 val label = when (conn) {
                     is TvConnectionState.Connecting -> "Reconectando o dispositivo..."
                     is TvConnectionState.Disconnected -> "TV desligada"
-                    else -> vm.savedModelName ?: "TV LG"
+                    else -> perfisSalvos.firstOrNull { it.id == perfilAtivo }?.nome ?: vm.savedModelName ?: "TV LG"
                 }
                 AnimatedContent(
                     targetState = label,

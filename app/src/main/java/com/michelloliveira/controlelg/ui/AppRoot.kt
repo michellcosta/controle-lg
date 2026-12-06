@@ -229,6 +229,8 @@ fun AppRoot(vm: AppViewModel) {
         }
     }
 
+    NomeTvDialog(vm)
+
     // confirmação de saída
     if (showExitDialog && connected) {
         AlertDialog(
