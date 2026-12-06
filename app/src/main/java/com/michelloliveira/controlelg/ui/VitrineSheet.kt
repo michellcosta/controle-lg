@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Brush
 import com.michelloliveira.controlelg.ProgramaTv
 import com.michelloliveira.controlelg.EpgCanal
 import com.michelloliveira.controlelg.CanalTv
@@ -415,7 +416,7 @@ private fun AbaInicio(vm: AppViewModel) {
     // On Demand: Tudo ou uma categoria da TV (cada uma traz as próprias fileiras)
     val secoes by vm.vitrineSecoes.collectAsState()
     val cats = listOf("Tudo" to "", "Filmes" to "filmes", "Séries" to "series", "Animes" to "animes", "Doramas" to "doramas", "Novelas" to "novelas", "Kids" to "kids")
-    var sel by remember { mutableStateOf("") }
+    var sel by remember { mutableStateOf(vm.vitrineCategoriaOd.value.also { vm.vitrineCategoriaOd.value = "" }) }
     LaunchedEffect(sel) { if (sel.isNotEmpty() && secoes[sel] == null) vm.vitrineCarregarSecao(sel) }
     val filtradas = if (sel.isEmpty()) filas else (secoes[sel] ?: emptyList())
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -468,9 +469,171 @@ private fun AbaInicio(vm: AppViewModel) {
     }
 }
 
+// ------------------------------------------------------------ seções da home do Saimo
+
+/** Home: fileira de títulos em andamento, com progresso. Some quando não há nada para retomar. */
+@Composable
+internal fun HomeContinuar(vm: AppViewModel) {
+    val lista by vm.vitrineContinuarLista.collectAsState()
+    if (lista.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Secao("Continuar assistindo")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(lista.size) { i -> CartaoContinuar(lista[i]) { vm.saimoRetomar(lista[i]) } }
+        }
+    }
+}
+
+/** Home: canais favoritos com o programa de agora, a barra andando e o selo AO VIVO nos jogos. */
+@Composable
+internal fun HomeAoVivo(vm: AppViewModel) {
+    val favItens by vm.vitrineFavItens.collectAsState()
+    val epg by vm.vitrineEpg.collectAsState()
+    val jogos by vm.vitrineJogos.collectAsState()
+    val canais = remember(favItens) { favItens.filter { it.tipo == "channel" }.take(10) }
+    var agoraMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            agoraMs = System.currentTimeMillis()
+        }
+    }
+    LaunchedEffect(canais, agoraMs / 60_000) {
+        if (canais.isNotEmpty()) vm.vitrineCarregarEpg(canais.map { it.titulo })
+    }
+    if (canais.isEmpty()) return
+    val comJogo = remember(jogos, agoraMs / 60_000) {
+        jogos.filter { aoVivoJogo(it, agoraMs) && it.canal.isNotBlank() }.map { chaveCanal(it.canal) }.toSet()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Secao("Ao vivo agora")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(canais.size) { i ->
+                val c = canais[i]
+                val e = epg[c.titulo]
+                val atual = when {
+                    e?.agora != null && agoraMs < e.agora.fim -> e.agora
+                    e?.seguinte != null && agoraMs in e.seguinte.ini until e.seguinte.fim -> e.seguinte
+                    else -> null
+                }
+                val interacao = remember { MutableInteractionSource() }
+                val forma = RoundedCornerShape(18.dp)
+                Box(
+                    Modifier
+                        .width(230.dp)
+                        .pressScale(interacao, 0.97f)
+                        .clip(forma)
+                        .background(Superficie)
+                        .border(1.dp, Stroke, forma)
+                        .clickable(interactionSource = interacao, indication = null) { vm.saimoAbrirCanal(c.titulo) }
+                        .padding(14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Capa(c.capa, 36.dp, 36.dp, logo = true)
+                            Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1, modifier = Modifier.weight(1f))
+                            if (chaveCanal(c.titulo) in comJogo) {
+                                Text(
+                                    "AO VIVO", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                                    modifier = Modifier.background(Color(0xFFD62828), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(atual?.titulo ?: "Sem guia agora", style = MaterialTheme.typography.bodyMedium, color = if (atual != null) Texto else TextoSuave, maxLines = 1)
+                        val prog = if (atual != null) ((agoraMs - atual.ini).toFloat() / (atual.fim - atual.ini).coerceAtLeast(1)).coerceIn(0f, 1f) else 0f
+                        LinearProgressIndicator(
+                            progress = { prog },
+                            modifier = Modifier.fillMaxWidth().height(3.dp),
+                            color = Color.White,
+                            trackColor = Color(0x1AFFFFFF),
+                        )
+                    }
+                    PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+                }
+            }
+        }
+    }
+}
+
+/** Home: um cartão por categoria do On Demand, com mosaico de capas; toca e abre o On Demand nela. */
+@Composable
+internal fun HomeCategorias(vm: AppViewModel) {
+    val capas by vm.vitrineCapasSecoes.collectAsState()
+    val cats = listOf("Filmes" to "filmes", "Séries" to "series", "Animes" to "animes", "Doramas" to "doramas", "Novelas" to "novelas", "Kids" to "kids")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Secao("On Demand")
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(cats.size) { i ->
+                val (nome, chave) = cats[i]
+                val urls = capas[chave].orEmpty()
+                val interacao = remember { MutableInteractionSource() }
+                val forma = RoundedCornerShape(16.dp)
+                Box(
+                    Modifier
+                        .size(150.dp, 104.dp)
+                        .pressScale(interacao, 0.97f)
+                        .clip(forma)
+                        .background(Superficie)
+                        .border(1.dp, Stroke, forma)
+                        .clickable(interactionSource = interacao, indication = null) { vm.abrirOnDemand(chave) },
+                ) {
+                    if (urls.isNotEmpty()) {
+                        Row(Modifier.fillMaxSize()) {
+                            urls.take(4).forEach { u ->
+                                AsyncImage(model = u, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).fillMaxHeight())
+                            }
+                        }
+                    }
+                    // degradê para o nome ficar legível por cima das capas
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            Brush.verticalGradient(listOf(Color(0x33000000), Color(0xE60F131A))),
+                        ),
+                    )
+                    Text(
+                        nome, style = MaterialTheme.typography.titleSmall, color = Color.White,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+                    )
+                    PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+                }
+            }
+        }
+    }
+}
+
+/** Home: o primeiro título "em alta" em destaque, com sinopse e botão para a ficha. */
+@Composable
+internal fun HomeDestaque(vm: AppViewModel, item: ItemVitrine) {
+    val interacao = remember { MutableInteractionSource() }
+    val forma = RoundedCornerShape(20.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .pressScale(interacao, 0.98f)
+            .clip(forma)
+            .background(Superficie)
+            .border(1.dp, Stroke, forma)
+            .clickable(interactionSource = interacao, indication = null) { vm.vitrineAbrirDetalhe(item) }
+            .padding(14.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Capa(item.capa, 104.dp, 150.dp)
+            Column(Modifier.weight(1f).height(150.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Destaque", style = MaterialTheme.typography.labelMedium, color = Mint)
+                    Text(item.titulo, style = MaterialTheme.typography.titleMedium, color = Texto, maxLines = 2)
+                    if (item.sinopse.isNotBlank()) Text(item.sinopse, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 4)
+                }
+                Text("Ver detalhes", style = MaterialTheme.typography.labelLarge, color = Texto)
+            }
+        }
+        PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+    }
+}
+
 /** Capa com barra de progresso e "T1 E3 · faltam 20 min" para retomar. */
 @Composable
-private fun CartaoContinuar(e: ItemEmAndamento, onClick: () -> Unit) {
+internal fun CartaoContinuar(e: ItemEmAndamento, onClick: () -> Unit) {
     val interacao = remember { MutableInteractionSource() }
     val faltam = ((e.dur - e.pos) / 60).coerceAtLeast(1)
     val sub = (if (e.temporada > 0) "T${e.temporada} E${e.episodio} · " else "") + "faltam $faltam min"

@@ -178,6 +178,23 @@ private fun SaimoHome(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
     if (painel == null) StaggerIn(0) { Cabecalho(ligada) }
+    if (painel == null) {
+        // busca fixa no topo: não rola junto com o resto
+        PillButton(
+            onClick = { vm.abrirCatalogoNaAba(1) },
+            modifier = Modifier.fillMaxWidth(),
+            heightDp = 52.dp,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Filled.Search, null, tint = TextoSuave, modifier = Modifier.size(22.dp))
+                Text("Buscar filmes, séries e canais", style = MaterialTheme.typography.bodyLarge, color = TextoSuave)
+            }
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -203,51 +220,38 @@ private fun SaimoHome(vm: AppViewModel) {
             }
         }
 
+        // atalhos compactos (Início e Continuar viraram a própria home e a fileira abaixo)
         StaggerIn(3) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Rotulo("Ir para")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(destinos) { d ->
-                        PillButton(onClick = { vm.saimoDestino(d) }, heightDp = 44.dp) {
-                            Row(
-                                Modifier.padding(horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(d.icone, null, tint = Texto, modifier = Modifier.size(18.dp))
-                                Text(d.rotulo, style = MaterialTheme.typography.labelLarge, color = Texto, maxLines = 1)
-                            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                destinos.filter { it.secao in listOf("aovivo", "jogos", "ondemand", "favoritos") }.forEach { d ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CircleButton(sizeDp = 54.dp, onClick = { vm.saimoDestino(d) }) {
+                            Icon(d.icone, contentDescription = d.rotulo, tint = Texto, modifier = Modifier.size(22.dp))
                         }
+                        Text(d.rotulo, style = MaterialTheme.typography.labelSmall, color = TextoSuave, maxLines = 1)
                     }
                 }
             }
         }
 
-        // Busca logo abaixo do "Ir para"; abre direto na aba Buscar do catálogo
-        StaggerIn(4) {
-            PillButton(
-                onClick = { vm.abrirCatalogoNaAba(1) },
-                modifier = Modifier.fillMaxWidth(),
-                heightDp = 56.dp,
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.Filled.Search, null, tint = TextoSuave, modifier = Modifier.size(22.dp))
-                    Text("Buscar filmes, séries e canais", style = MaterialTheme.typography.bodyLarge, color = TextoSuave)
-                }
+        val filas by vm.vitrineFilas.collectAsState()
+        androidx.compose.runtime.LaunchedEffect(ligada) {
+            if (ligada) {
+                vm.vitrineCarregarDescobrir()
+                vm.vitrineCarregarLista()
+                vm.vitrineCarregarJogos()
+                vm.vitrineCarregarCapasSecoes()
             }
         }
-
-        // Início do catálogo aqui mesmo: o que está em alta, sem abrir outra tela
-        val filas by vm.vitrineFilas.collectAsState()
-        androidx.compose.runtime.LaunchedEffect(ligada) { if (ligada) vm.vitrineCarregarDescobrir() }
+        StaggerIn(4) { HomeContinuar(vm) }
+        StaggerIn(5) { HomeAoVivo(vm) }
+        StaggerIn(6) { HomeCategorias(vm) }
+        val destaque = filas.firstNotNullOfOrNull { f -> f.itens.firstOrNull { it.capa.isNotBlank() } }
+        if (destaque != null) StaggerIn(7) { HomeDestaque(vm, destaque) }
         if (filas.isNotEmpty()) {
-            StaggerIn(5) {
+            StaggerIn(8) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    filas.take(3).forEach { fila ->
+                    filas.take(6).forEach { fila ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Secao(fila.titulo)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

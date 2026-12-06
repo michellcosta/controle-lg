@@ -223,6 +223,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val vitrineFilas = MutableStateFlow<List<FilaVitrine>>(emptyList())
     /** On Demand por categoria (filmes, series, animes, doramas, novelas, kids): fileiras da TV. */
     val vitrineSecoes = MutableStateFlow<Map<String, List<FilaVitrine>>>(emptyMap())
+    /** Capas (até 4) de cada categoria do On Demand, para o mosaico dos cartões da home. */
+    val vitrineCapasSecoes = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    /** Categoria que o On Demand deve abrir selecionada (vem dos cartões da home); vazia = Tudo. */
+    val vitrineCategoriaOd = MutableStateFlow("")
     val vitrineCanais = MutableStateFlow<List<CanalTv>>(emptyList())
     val vitrineCategorias = MutableStateFlow<List<CategoriaTv>>(emptyList())
     val vitrineFavItens = MutableStateFlow<List<ItemVitrine>>(emptyList())
@@ -365,6 +369,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ContinuarAssistindo(it.optString("titulo"), it.optInt("pos"), it.optInt("dur"), it.optString("capa"))
             }
         }
+    }
+
+    fun vitrineCarregarCapasSecoes() {
+        if (vitrineCapasSecoes.value.isNotEmpty()) return
+        viewModelScope.launch {
+            val r = perguntar("capasSecoes") ?: return@launch
+            val mapa = mutableMapOf<String, List<String>>()
+            for (k in listOf("filmes", "series", "animes", "doramas", "novelas", "kids")) {
+                val a = r.optJSONArray(k) ?: continue
+                mapa[k] = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }
+            }
+            if (mapa.isNotEmpty()) vitrineCapasSecoes.value = mapa
+        }
+    }
+
+    /** Abre o On Demand já na categoria escolhida na home. */
+    fun abrirOnDemand(kind: String) {
+        vitrineCategoriaOd.value = kind
+        abrirCatalogoNaAba(5)
     }
 
     fun vitrineCarregarSecao(kind: String) {
