@@ -92,6 +92,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.michelloliveira.controlelg.AppViewModel
+import com.michelloliveira.controlelg.CanalTv
+import com.michelloliveira.controlelg.EpgCanal
+import androidx.compose.runtime.LaunchedEffect
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.PressGlow
@@ -212,7 +215,35 @@ private fun SaimoHome(vm: AppViewModel) {
             PainelFaixas(vm) { painel = null }
             return@Column
         }
-        StaggerIn(1) { AgoraTocando(tocando, ligada) }
+        // canal ao vivo na TV: mostra o programa de agora (EPG) e deixa favoritar
+        val canalVivo = tocando?.takeIf { it.optBoolean("aoVivo") }?.optString("titulo").orEmpty()
+        val epgMapa by vm.vitrineEpg.collectAsState()
+        val favItens by vm.vitrineFavItens.collectAsState()
+        var agoraMs by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) {
+            vm.vitrineCarregarLista()
+            while (true) {
+                kotlinx.coroutines.delay(20_000)
+                agoraMs = System.currentTimeMillis()
+            }
+        }
+        LaunchedEffect(canalVivo, agoraMs / 60_000) {
+            if (canalVivo.isNotBlank()) vm.vitrineCarregarEpg(listOf(canalVivo))
+        }
+        val canalFav = canalVivo.isNotBlank() && favItens.any { it.tipo == "channel" && it.titulo == canalVivo }
+        StaggerIn(1) {
+            AgoraTocando(
+                tocando, ligada,
+                epg = epgMapa[canalVivo], agoraMs = agoraMs,
+                favorito = canalFav,
+                onFavoritar = {
+                    vm.vitrineMarcarFavoritoCanal(
+                        CanalTv(canalVivo, tocando?.optString("logo").orEmpty(), tocando?.optString("categoria").orEmpty()),
+                        !canalFav,
+                    )
+                },
+            )
+        }
 
         if (tocando != null) {
             StaggerIn(2) {
@@ -301,7 +332,14 @@ private fun Cabecalho(ligada: Boolean) {
 
 /** Cartão com o que está na TV: título, detalhe e barra. */
 @Composable
-private fun AgoraTocando(t: JSONObject?, ligada: Boolean) {
+private fun AgoraTocando(
+    t: JSONObject?,
+    ligada: Boolean,
+    epg: EpgCanal? = null,
+    agoraMs: Long = 0L,
+    favorito: Boolean = false,
+    onFavoritar: () -> Unit = {},
+) {
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier
@@ -313,12 +351,12 @@ private fun AgoraTocando(t: JSONObject?, ligada: Boolean) {
     ) {
         if (t == null) {
             Text(
-                if (ligada) "Nada tocando no Saimo" else "Procurando o Saimo na TV…",
+                if (ligada) "Nada tocando no NX" else "Procurando o NX na TV…",
                 style = MaterialTheme.typography.titleMedium,
                 color = Texto,
             )
             Text(
-                if (ligada) "Escolha um destino abaixo ou busque um título." else "Abra o Saimo na TV se não conectar.",
+                if (ligada) "Escolha um destino abaixo ou busque um título." else "Abra o NX na TV se não conectar.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextoSuave,
             )
@@ -336,13 +374,43 @@ private fun AgoraTocando(t: JSONObject?, ligada: Boolean) {
             if (vivo) Etiqueta("AO VIVO", Mint)
             else if (t.optBoolean("pausado")) Etiqueta("PAUSADO", Ambar)
         }
-        Text(titulo, style = MaterialTheme.typography.titleMedium, color = Texto, maxLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(titulo, style = MaterialTheme.typography.titleMedium, color = Texto, maxLines = 2, modifier = Modifier.weight(1f))
+            if (vivo && titulo.isNotBlank()) EstrelaFavorito(favorito, onFavoritar)
+        }
         val sub = when {
             vivo -> t.optString("categoria").takeIf { it.isNotBlank() }
             serie.isNotEmpty() -> t.optString("episodio").takeIf { it.isNotBlank() }
             else -> null
         }
         if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+        // EPG do canal ao vivo: programa de agora, horário, progresso e o seguinte
+        val noAr = if (vivo) programaNoAr(epg, agoraMs) else null
+        if (noAr != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(noAr.titulo, style = MaterialTheme.typography.bodyMedium, color = Texto, maxLines = 2)
+            Text(
+                "${horaCurta(noAr.ini)}–${horaCurta(noAr.fim)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextoSuave,
+            )
+            val p = ((agoraMs - noAr.ini).toFloat() / (noAr.fim - noAr.ini).coerceAtLeast(1)).coerceIn(0f, 1f)
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { p },
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+                color = Color.White,
+                trackColor = Color(0x1AFFFFFF),
+            )
+            val seguinte = if (noAr === epg?.agora) epg.seguinte else null
+            if (seguinte != null) {
+                Text(
+                    "A seguir · ${horaCurta(seguinte.ini)} ${seguinte.titulo}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSuave,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -633,7 +701,7 @@ private fun PainelEpisodios(vm: AppViewModel, onVoltar: () -> Unit) {
     val d = dados
     if (d == null || d.lista.isEmpty()) {
         Text(
-            if (carregando) "Carregando…" else "Sem resposta do Saimo. Abra uma série na TV.",
+            if (carregando) "Carregando…" else "Sem resposta do NX. Abra uma série na TV.",
             style = MaterialTheme.typography.bodyMedium, color = TextoSuave,
         )
         return
@@ -685,7 +753,7 @@ private fun PainelFaixas(vm: AppViewModel, onVoltar: () -> Unit) {
     val d = dados
     if (d == null) {
         Text(
-            if (carregando) "Carregando…" else "Sem resposta do Saimo. Abra um filme ou série na TV.",
+            if (carregando) "Carregando…" else "Sem resposta do NX. Abra um filme ou série na TV.",
             style = MaterialTheme.typography.bodyMedium, color = TextoSuave,
         )
         return

@@ -181,7 +181,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             JSONObject().put("acao", "ponte")
                 .put("url", "ws://$ip:${srv.porta}")
                 .put("token", ponteToken),
-            "Ligando ao Saimo…",
+            "Ligando ao NX…",
         )
     }
 
@@ -289,7 +289,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             val r = saimoPerguntar(q, args)
-            vitrineMsg.value = if (r == null) "Sem resposta do Saimo. Abra o Saimo na TV e tente de novo." else null
+            vitrineMsg.value = if (r == null) "Sem resposta do NX. Abra o NX na TV e tente de novo." else null
             return r
         } finally {
             vitrineCarregando.value = false
@@ -398,6 +398,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             vitrineSecoes.value = vitrineSecoes.value + (kind to filas)
         }
+    }
+
+    private fun chaveFala(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
+
+    /** Nome do canal da TV que combina com o que a pessoa falou ("globo rj" -> "Globo RJ"); null se não achar. */
+    private fun canalPorFala(texto: String): String? {
+        val k = chaveFala(texto)
+        if (k.length < 3) return null
+        val todos = vitrineCanais.value.map { it.nome } +
+            vitrineFavItens.value.filter { it.tipo == "channel" }.map { it.titulo }
+        return todos.firstOrNull { chaveFala(it) == k }
+            ?: todos.firstOrNull { chaveFala(it).startsWith(k) }
+            ?: todos.firstOrNull { chaveFala(it).contains(k) }
+    }
+
+    /** Favorita ou tira dos favoritos um canal ao vivo (a lista é da TV) e já reflete aqui. */
+    fun vitrineMarcarFavoritoCanal(c: CanalTv, ligar: Boolean) {
+        saimoOrdem("marcarFavorito", if (ligar) "Canal nos favoritos" else "Canal fora dos favoritos") {
+            put("titulo", c.nome)
+            put("ligar", ligar)
+        }
+        vitrineFavoritos.value = if (ligar) (vitrineFavoritos.value + c.nome).distinct() else vitrineFavoritos.value - c.nome
+        vitrineFavItens.value = if (ligar) {
+            if (vitrineFavItens.value.any { it.titulo == c.nome }) vitrineFavItens.value
+            else vitrineFavItens.value + ItemVitrine(c.nome, "channel", 0, c.logo, "", c.categoria)
+        } else vitrineFavItens.value.filter { it.titulo != c.nome }
     }
 
     /** Marca ou desmarca o favorito na TV (a lista de favoritos é dela) e já reflete aqui. */
@@ -636,7 +662,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (enviou) {
             saimoError.value = null
-            voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
+            voiceStatus.value = okMsg ?: "Comando enviado ao NX"
             return@launchTv
         }
         val r = tv.launchSaimo(params)
@@ -648,7 +674,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             voiceStatus.value = "NX Connect não instalado nesta TV"
         } else {
             saimoError.value = null
-            voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
+            voiceStatus.value = okMsg ?: "Comando enviado ao NX"
         }
     }
 
@@ -656,14 +682,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saimoAbrirCanal(nome: String) = saimoExec(
         JSONObject().put("acao", "abrirCanal").put("nome", nome),
-        "Canal \"$nome\" no Saimo",
+        "Canal \"$nome\" no NX",
     )
 
     fun saimoAbrirTitulo(titulo: String, tipo: String) = saimoExec(
         JSONObject().put("acao", "abrirTitulo")
             .put("titulo", titulo)
             .put("tipo", tipo), // "movie" ou "series"
-        "\"$titulo\" no Saimo",
+        "\"$titulo\" no NX",
     )
 
     // ---- Ordens de controle (Saimo 2.1.5+): player e navegação -----------
@@ -671,7 +697,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun saimoOrdem(acao: String, msg: String, extra: JSONObject.() -> Unit = {}) =
         saimoExec(JSONObject().put("acao", acao).apply(extra), msg)
 
-    fun saimoPlayPausa() = saimoOrdem("playPausa", "Play/Pause no Saimo")
+    fun saimoPlayPausa() = saimoOrdem("playPausa", "Play/Pause no NX")
     fun saimoPausar() = saimoOrdem("pausar", "Pausado")
     fun saimoTocar() = saimoOrdem("tocar", "Reproduzindo")
     fun saimoPular(segundos: Int) =
@@ -737,7 +763,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saimoEscolherEpisodio(e: EpisodioTv) {
-        saimoOrdem("episodio", "T${e.temporada} E${e.numero} no Saimo") { put("indice", e.i) }
+        saimoOrdem("episodio", "T${e.temporada} E${e.numero} no NX") { put("indice", e.i) }
         // a TV troca de episódio: marca já aqui para a lista responder na hora
         saimoEpisodios.value = saimoEpisodios.value?.copy(atual = e.i)
     }
@@ -794,11 +820,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** secao: home, buscar, aovivo, jogos, tabela, ondemand, favoritos, radios, guia, filmes, series */
     fun saimoAbrirSecao(secao: String, rotulo: String) =
-        saimoOrdem("abrirSecao", "$rotulo no Saimo") { put("secao", secao) }
+        saimoOrdem("abrirSecao", "$rotulo no NX") { put("secao", secao) }
 
     fun saimoBuscar(texto: String) = saimoExec(
         JSONObject().put("acao", "buscar").put("texto", texto),
-        "Busca \"$texto\" no Saimo",
+        "Busca \"$texto\" no NX",
     )
     val waking = MutableStateFlow(false)
     val apps = MutableStateFlow<List<TvApp>>(emptyList())
@@ -843,7 +869,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             tv.foregroundApp.collect { app ->
                 if (app == saimoAppId && tv.state.value is TvConnectionState.Connected) {
-                    delay(1500) // deixa o Saimo terminar de abrir antes de mandar o endereço
+                    delay(1500) // deixa o NX terminar de abrir antes de mandar o endereço
                     if (tv.foregroundApp.value == saimoAppId) conectarPonte()
                 }
             }
@@ -1081,29 +1107,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
 
-        // 1.5) Saimo: "patrulha canina no saimo" → busca; "canal band no saimo"
-        //      → canal ao vivo; "abrir saimo" → só abre o app
-        // o app agora se chama NX Connect; "saimo" continua valendo por costume
-        val lowNx = low.replace("nx connect", "saimo").replace("nxconnect", "saimo")
-        if (lowNx.contains("saimo")) {
+        // 1.5) NX Connect: "abrir nx", "ver globo rj no nx", "assistir filme no nx",
+        //      "buscar patrulha canina no nx", "canal band no nx". ("saimo" ainda vale, por costume.)
+        val lowNx = Regex("(?<![a-z0-9])(nx connect|nxconnect|n x|enx|nx|saimo)(?![a-z0-9])").replace(low, "nx")
+        if (Regex("(?<![a-z0-9])nx(?![a-z0-9])").containsMatchIn(lowNx)) {
             val rest0 = lowNx
-                .replace("no saimo", "")
-                .replace("na saimo", "")
+                .replace(Regex("(?<![a-z0-9])(no|na|do|da|de|pelo|pela|em|com) nx(?![a-z0-9])"), " ")
+                .replace(Regex("(?<![a-z0-9])nx(?![a-z0-9])"), " ")
+                .replace(Regex(" +"), " ")
                 .trim()
-            val rest = rest0
-                .removePrefix("abrir ")
-                .removePrefix("buscar ")
-                .removePrefix("canal ")
-                .trim()
+            val verbo = listOf("abrir", "ver", "assistir", "colocar", "buscar", "procurar", "pesquisar", "canal")
+                .firstOrNull { rest0 == it || rest0.startsWith("$it ") }
+            val rest = (if (verbo != null) rest0.removePrefix(verbo) else rest0).trim()
+            val canalConhecido = canalPorFala(rest)
             when {
-                rest0.startsWith("canal ") -> {
-                    voiceStatus.value = "Canal \"$rest\" no Saimo"
-                    saimoAbrirCanal(rest)
-                    closeVitrine()
-                }
-                rest.isEmpty() || rest == "saimo" -> {
+                rest.isEmpty() -> {
                     voiceStatus.value = "Abrindo NX Connect na TV"
                     abrirSaimo()
+                    closeVitrine()
+                }
+                verbo == "canal" || canalConhecido != null ||
+                    (vitrineCanais.value.isEmpty() && (verbo == "ver" || verbo == "colocar")) -> {
+                    val nome = canalConhecido ?: rest
+                    voiceStatus.value = "Canal \"$nome\" no NX"
+                    saimoAbrirCanal(nome)
                     closeVitrine()
                 }
                 else -> {

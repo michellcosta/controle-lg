@@ -47,6 +47,8 @@ import com.michelloliveira.controlelg.EpgCanal
 import com.michelloliveira.controlelg.CanalTv
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -180,7 +182,7 @@ fun VitrineContent(vm: AppViewModel) {
             )
         }
         val aviso = when {
-            temSaimo && !ligada -> "Conectando ao Saimo… abra o Saimo na TV se não aparecer."
+            temSaimo && !ligada -> "Conectando ao NX… abra o NX na TV se não aparecer."
             else -> msg
         }
         if (aviso != null) Text(aviso, style = MaterialTheme.typography.bodySmall, color = TextoSuave)
@@ -328,7 +330,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
             value = q,
             onValueChange = { vm.vitrineTexto.value = it; vm.vitrineBuscar(it) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Filme, série ou canal do Saimo", color = TextoSuave) },
+            placeholder = { Text("Filme, série ou canal do NX", color = TextoSuave) },
             leadingIcon = { Icon(Icons.Filled.Search, null, tint = TextoSuave) },
             trailingIcon = {
                 CircleButton(sizeDp = 38.dp, onClick = { ouvir() }, modifier = Modifier.padding(end = 6.dp)) {
@@ -354,7 +356,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
         if (semNada) {
             Vazio(
                 when {
-                    !temSaimo -> "Abra o Saimo na TV para buscar filmes, séries e canais."
+                    !temSaimo -> "Abra o NX na TV para buscar filmes, séries e canais."
                     q.trim().length < 2 -> "Digite pelo menos 2 letras ou toque no microfone."
                     else -> "Nada encontrado para “${q.trim()}”."
                 },
@@ -410,7 +412,7 @@ private fun AbaInicio(vm: AppViewModel) {
     val continuar by vm.vitrineContinuar.collectAsState()
     val carregando by vm.vitrineCarregando.collectAsState()
     if (filas.isEmpty() && continuar == null) {
-        Vazio(if (carregando) "Carregando o que está em alta…" else "Nada para mostrar ainda. Abra o Saimo na TV e tente de novo.")
+        Vazio(if (carregando) "Carregando o que está em alta…" else "Nada para mostrar ainda. Abra o NX na TV e tente de novo.")
         return
     }
     // On Demand: Tudo ou uma categoria da TV (cada uma traz as próprias fileiras)
@@ -501,12 +503,27 @@ internal fun HomeAoVivo(vm: AppViewModel) {
     LaunchedEffect(canais, agoraMs / 60_000) {
         if (canais.isNotEmpty()) vm.vitrineCarregarEpg(canais.map { it.titulo })
     }
-    if (canais.isEmpty()) return
+    if (canais.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Secao("Seus canais")
+            Cartao(onClick = { vm.vitrineAba.value = 2 }, index = 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.StarBorder, null, tint = EstrelaOuro)
+                    Text(
+                        "Favorite canais na aba Ao vivo para vê-los aqui, com o programa de agora.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextoSuave,
+                    )
+                }
+            }
+        }
+        return
+    }
     val comJogo = remember(jogos, agoraMs / 60_000) {
         jogos.filter { aoVivoJogo(it, agoraMs) && it.canal.isNotBlank() }.map { chaveCanal(it.canal) }.toSet()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Secao("Ao vivo agora")
+        Secao("Seus canais")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(canais.size) { i ->
                 val c = canais[i]
@@ -703,6 +720,7 @@ private fun AbaAoVivo(vm: AppViewModel) {
         }
     }
     val termo = filtro.trim().lowercase()
+    val favNomes = remember(favItens) { favItens.filter { it.tipo == "channel" }.map { it.titulo }.toSet() }
     val lista = remember(canais, favItens, cat, termo) {
         val base = if (cat == "Favoritos") favItens.filter { it.tipo == "channel" }.map { CanalTv(it.titulo, it.capa, it.categoria) }
         else canais.filter { cat == "Todos" || it.categoria == cat }
@@ -757,8 +775,8 @@ private fun AbaAoVivo(vm: AppViewModel) {
             Vazio(
                 when {
                     termo.length >= 2 -> "Nenhum canal ou programa para “$filtro”."
-                    cat == "Favoritos" -> "Nenhum canal favorito ainda. Favorite um canal no Saimo e ele aparece aqui."
-                    canais.isEmpty() -> if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o Saimo na TV e tente de novo."
+                    cat == "Favoritos" -> "Nenhum canal favorito ainda. Toque na estrela de um canal (em Todos) e ele aparece aqui."
+                    canais.isEmpty() -> if (carregando) "Carregando os canais da TV…" else "Nenhum canal por aqui. Abra o NX na TV e tente de novo."
                     else -> "Nenhum canal nesta categoria."
                 },
             )
@@ -775,6 +793,8 @@ private fun AbaAoVivo(vm: AppViewModel) {
                         guia = guias[c.nome],
                         aberto = c.nome in abertos,
                         index = i,
+                        favorito = c.nome in favNomes,
+                        onFavoritar = { vm.vitrineMarcarFavoritoCanal(c, c.nome !in favNomes) },
                         onAbrir = { vm.saimoAbrirCanal(c.nome) },
                         onGuia = {
                             abertos = if (c.nome in abertos) abertos - c.nome else abertos + c.nome
@@ -810,7 +830,28 @@ private fun AbaAoVivo(vm: AppViewModel) {
 
 private fun chaveCanal(nome: String) = nome.lowercase().filter { it.isLetterOrDigit() }
 
-private fun horaCurta(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+/** O programa que está no ar agora (ou o seguinte, se o atual já acabou e a TV ainda não mandou o novo). */
+internal fun programaNoAr(epg: EpgCanal?, agoraMs: Long): ProgramaTv? = when {
+    epg?.agora != null && agoraMs < epg.agora.fim -> epg.agora
+    epg?.seguinte != null && agoraMs in epg.seguinte.ini until epg.seguinte.fim -> epg.seguinte
+    else -> null
+}
+
+private val EstrelaOuro = Color(0xFFF5C518)
+
+/** Estrela de favoritar: cheia e dourada quando já é favorito. */
+@Composable
+internal fun EstrelaFavorito(favorito: Boolean, onClick: () -> Unit) {
+    CircleButton(sizeDp = 36.dp, onClick = onClick) {
+        Icon(
+            if (favorito) Icons.Filled.Star else Icons.Outlined.StarBorder,
+            contentDescription = if (favorito) "Tirar dos favoritos" else "Favoritar",
+            tint = if (favorito) EstrelaOuro else Texto,
+        )
+    }
+}
+
+internal fun horaCurta(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
 /**
  * Canal com o que passa agora (barra de progresso) e o que vem a seguir; a setinha abre o guia
@@ -826,6 +867,8 @@ private fun CartaoCanal(
     guia: List<ProgramaTv>?,
     aberto: Boolean,
     index: Int,
+    favorito: Boolean,
+    onFavoritar: () -> Unit,
     onAbrir: () -> Unit,
     onGuia: () -> Unit,
 ) {
@@ -856,6 +899,7 @@ private fun CartaoCanal(
                         Text(canal.categoria, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
                     }
                 }
+                EstrelaFavorito(favorito, onFavoritar)
                 val giro by animateFloatAsState(if (aberto) 180f else 0f, tween(200, easing = EaseOut), label = "giroGuia")
                 CircleButton(sizeDp = 36.dp, onClick = onGuia) {
                     Icon(
@@ -1152,7 +1196,7 @@ private fun AbaLista(vm: AppViewModel) {
     val favItens by vm.vitrineFavItens.collectAsState()
     val emAndamento by vm.vitrineContinuarLista.collectAsState()
     if (continuar == null && emAndamento.isEmpty() && favoritos.isEmpty() && favItens.isEmpty()) {
-        Vazio("Nada por aqui ainda. Favorite algo no Saimo ou comece um filme.")
+        Vazio("Nada por aqui ainda. Favorite algo no NX ou comece um filme.")
         return
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {

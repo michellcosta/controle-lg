@@ -1234,7 +1234,7 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
             }
             Icon(
                 androidx.compose.material.icons.Icons.Filled.ChevronRight,
-                contentDescription = "Abrir controle do Saimo",
+                contentDescription = "Abrir controle do NX",
                 tint = Color(0xFF9AA3AE),
             )
         }
