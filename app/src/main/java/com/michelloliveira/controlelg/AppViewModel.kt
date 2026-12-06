@@ -126,7 +126,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----------------------------------------------------- Saimo TV (Lounge params)
 
-    private val saimoAppId = "com.saimo.tv"
+    private val saimoAppId = "com.nxconnect.tv"
     val showSaimoSheet = MutableStateFlow(false)
     val saimoError = MutableStateFlow<String?>(null)
 
@@ -644,8 +644,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             r.has("errorText") ||
             (r.has("returnValue") && !r.optBoolean("returnValue"))
         if (falhou) {
-            saimoError.value = "Saimo TV não instalada nesta TV"
-            voiceStatus.value = "Saimo TV não instalada nesta TV"
+            saimoError.value = "NX Connect não instalado nesta TV"
+            voiceStatus.value = "NX Connect não instalado nesta TV"
         } else {
             saimoError.value = null
             voiceStatus.value = okMsg ?: "Comando enviado ao Saimo"
@@ -1083,8 +1083,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
         // 1.5) Saimo: "patrulha canina no saimo" → busca; "canal band no saimo"
         //      → canal ao vivo; "abrir saimo" → só abre o app
-        if (low.contains("saimo")) {
-            val rest0 = low
+        // o app agora se chama NX Connect; "saimo" continua valendo por costume
+        val lowNx = low.replace("nx connect", "saimo").replace("nxconnect", "saimo")
+        if (lowNx.contains("saimo")) {
+            val rest0 = lowNx
                 .replace("no saimo", "")
                 .replace("na saimo", "")
                 .trim()
@@ -1100,7 +1102,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     closeVitrine()
                 }
                 rest.isEmpty() || rest == "saimo" -> {
-                    voiceStatus.value = "Abrindo Saimo TV na TV"
+                    voiceStatus.value = "Abrindo NX Connect na TV"
                     abrirSaimo()
                     closeVitrine()
                 }

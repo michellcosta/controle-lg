@@ -284,7 +284,7 @@ private fun Rotulo(texto: String) {
 @Composable
 private fun Cabecalho(ligada: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Saimo TV", style = MaterialTheme.typography.titleLarge, color = Texto)
+        Text("NX Connect", style = MaterialTheme.typography.titleLarge, color = Texto)
         val cor by androidx.compose.animation.animateColorAsState(
             if (ligada) Mint else Ambar,
             tween(200, easing = EaseOut),

@@ -112,7 +112,7 @@ internal fun rememberTemSaimo(vm: AppViewModel): Boolean {
     val ligada by vm.ponteConectada.collectAsState()
     val apps by vm.apps.collectAsState()
     val fg by vm.tv.foregroundApp.collectAsState()
-    return ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
+    return ligada || fg == "com.nxconnect.tv" || apps.any { it.id == "com.nxconnect.tv" }
 }
 
 @Composable
@@ -124,7 +124,7 @@ fun VitrineContent(vm: AppViewModel) {
     val apps by vm.apps.collectAsState()
     val fg by vm.tv.foregroundApp.collectAsState()
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
-    val temSaimo = ligada || fg == "com.saimo.tv" || apps.any { it.id == "com.saimo.tv" }
+    val temSaimo = ligada || fg == "com.nxconnect.tv" || apps.any { it.id == "com.nxconnect.tv" }
     // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
     val abas = listOf("Buscar", "Ao vivo", "Jogos", "On Demand", "Favoritos")
     // posição da pílula -> número da aba (On Demand é a 5, Favoritos segue 4)
@@ -362,7 +362,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
         } else {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (itens.isNotEmpty()) {
-                    item { Secao("No Saimo TV") }
+                    item { Secao("No NX Connect") }
                     items(itens.size) { i ->
                         val it = itens[i]
                         Cartao(onClick = { abrirItem(vm, it) }, index = i) { LinhaItem(it) }

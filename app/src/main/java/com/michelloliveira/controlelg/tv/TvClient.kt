@@ -644,7 +644,7 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
 
     /** Lança o Saimo TV com uma ordem (JSON em params do webOS). */
     suspend fun launchSaimo(params: JSONObject): JSONObject? =
-        launchApp("com.saimo.tv", params)
+        launchApp("com.nxconnect.tv", params)
 
     suspend fun listApps(): List<TvApp> {
         // listLaunchPoints pode ser lento em TV com muitos apps / Wi-Fi fraca

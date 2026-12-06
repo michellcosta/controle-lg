@@ -520,7 +520,7 @@ fun RemoteScreen(vm: AppViewModel) {
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 vm.markPillsHintLearned()
-                                if (app.id == "com.saimo.tv") {
+                                if (app.id == "com.nxconnect.tv") {
                                     vm.openSaimoSheet()
                                 } else {
                                     vm.openAppPicker()
@@ -1051,8 +1051,8 @@ private fun AppBrand(app: TvApp) {
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
         )
-        id.contains("saimo") || title.contains("saimo") -> Text(
-            "Saimo TV",
+        id.contains("saimo") || id.contains("nxconnect") || title.contains("saimo") || title.contains("nx connect") -> Text(
+            "NX Connect",
             color = Color.White,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
@@ -1163,9 +1163,9 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
     val ligada by vm.ponteConectada.collectAsState()
     val estado by vm.saimoEstado.collectAsState()
     val apps by vm.apps.collectAsState()
-    val instalado = apps.any { it.id == "com.saimo.tv" }
-    if (fg != "com.saimo.tv" && !ligada && !instalado) return
-    val fechado = fg != "com.saimo.tv" && !ligada
+    val instalado = apps.any { it.id == "com.nxconnect.tv" }
+    if (fg != "com.nxconnect.tv" && !ligada && !instalado) return
+    val fechado = fg != "com.nxconnect.tv" && !ligada
     val t = estado?.optJSONObject("tocando")
     val serie = t?.optString("serie").orEmpty()
     val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
@@ -1195,7 +1195,7 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
             Box(Modifier.size(8.dp).background(cor, androidx.compose.foundation.shape.CircleShape))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    if (titulo.isNotEmpty()) titulo else "Saimo TV",
+                    if (titulo.isNotEmpty()) titulo else "NX Connect",
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
                     color = Color(0xFFE6EAF0),

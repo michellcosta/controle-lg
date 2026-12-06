@@ -204,7 +204,7 @@ fun KeyboardSheet(
             }
         }
         Text(
-            "Dica: abra um campo de busca na TV (YouTube, Saimo TV…) e digite aqui — o texto entra ao vivo.",
+            "Dica: abra um campo de busca na TV (YouTube, NX Connect…) e digite aqui — o texto entra ao vivo.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 10.dp),
         )
