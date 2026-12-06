@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -92,6 +91,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -363,8 +364,15 @@ private fun AgoraTocando(
     LaunchedEffect(t?.optString("titulo")) { aberto = false }
     // filme/série: a capa vira o fundo do cartão, escurecida para o texto continuar legível
     val capaFundo = t?.takeIf { !it.optBoolean("aoVivo") }?.optString("logo").orEmpty()
-    var capaPronta by remember(capaFundo) { mutableStateOf(false) }
-    val capaAlpha by animateFloatAsState(if (capaPronta) 1f else 0f, tween(400, easing = EaseOut), label = "capaFundo")
+    val ctxCapa = androidx.compose.ui.platform.LocalContext.current
+    val capaPainter = coil.compose.rememberAsyncImagePainter(
+        model = coil.request.ImageRequest.Builder(ctxCapa)
+            .data(capaFundo.ifBlank { null })
+            .size(coil.size.Size(600, 900))
+            .crossfade(400)
+            .build(),
+    )
+    val capaAlpha = 0.9f
     Box(
         Modifier
             .fillMaxWidth()
@@ -379,24 +387,28 @@ private fun AgoraTocando(
             ),
     ) {
     if (capaFundo.isNotBlank()) {
-        // capa só no lado direito, na altura do cartão, esmaecendo para a esquerda (onde fica o texto)
-        Box(Modifier.align(Alignment.CenterEnd).matchParentSize().alpha(capaAlpha)) {
-            AsyncImage(
-                model = capaFundo,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                alignment = Alignment.Center,
-                onSuccess = { capaPronta = true },
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.42f),
-            )
+        // capa só no lado direito, na altura do cartão; some em degradê para a esquerda (onde fica o texto).
+        // sizeToIntrinsics = false: a imagem nunca muda a altura do cartão.
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .matchParentSize()
+                .alpha(capaAlpha),
+        ) {
             Box(
-                Modifier.matchParentSize().background(
-                    Brush.horizontalGradient(
-                        0.0f to Color(0xFF0F131A),
-                        0.55f to Color(0xF20F131A),
-                        1.0f to Color(0x990F131A),
-                    ),
-                ),
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.5f)
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .paint(capaPainter, sizeToIntrinsics = false, contentScale = ContentScale.Crop, alignment = Alignment.Center)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.horizontalGradient(0f to Color.Transparent, 0.65f to Color(0x99000000), 1f to Color.Black),
+                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                        )
+                    },
             )
         }
     }
