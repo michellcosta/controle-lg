@@ -19,6 +19,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -255,6 +262,7 @@ private fun SaimoHome(vm: AppViewModel) {
             StaggerIn(2) {
                 if (tocando.optBoolean("aoVivo")) ControlesAoVivo(vm) else ControlesFilme(vm, tocando) { painel = it }
             }
+            StaggerIn(2) { ControlesVolume(vm) }
         }
 
         // atalhos compactos (Início e Continuar viraram a própria home e a fileira abaixo)
@@ -353,18 +361,40 @@ private fun AgoraTocando(
     val temEpg = t?.optBoolean("aoVivo") == true && programaNoAr(epg, agoraMs) != null
     // trocou de canal: recolhe
     LaunchedEffect(t?.optString("titulo")) { aberto = false }
-    Column(
+    // filme/série: a capa vira o fundo do cartão, escurecida para o texto continuar legível
+    val capaFundo = t?.takeIf { !it.optBoolean("aoVivo") }?.optString("logo").orEmpty()
+    var capaPronta by remember(capaFundo) { mutableStateOf(false) }
+    val capaAlpha by animateFloatAsState(if (capaPronta) 1f else 0f, tween(400, easing = EaseOut), label = "capaFundo")
+    Box(
         Modifier
             .fillMaxWidth()
-            .background(buttonGradient(), shape)
+            .clip(shape)
+            .background(buttonGradient())
             .border(1.dp, Stroke, shape)
             .then(
                 if (temEpg) Modifier.clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) { aberto = !aberto; if (aberto) onAbrirGuia() } else Modifier,
-            )
-            .padding(18.dp),
+            ),
+    ) {
+    if (capaFundo.isNotBlank()) {
+        AsyncImage(
+            model = capaFundo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            onSuccess = { capaPronta = true },
+            modifier = Modifier.matchParentSize().alpha(capaAlpha),
+        )
+        Box(
+            Modifier.matchParentSize().alpha(capaAlpha).background(
+                Brush.verticalGradient(listOf(Color(0xCC0F131A), Color(0xE60F131A), Color(0xF20F131A))),
+            ),
+        )
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (t == null) {
@@ -465,6 +495,7 @@ private fun AgoraTocando(
                 }
             }
         }
+    }
     }
 }
 
@@ -599,6 +630,20 @@ private fun FaixaMarcas(marcas: org.json.JSONArray?, dur: Int) {
     }
 }
 
+/** Volume da TV sem sair da home do NX. */
+@Composable
+private fun ControlesVolume(vm: AppViewModel) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Top,
+    ) {
+        BotaoRotulado(Icons.Filled.VolumeDown, "Diminuir volume", "Volume −", 56.dp) { vm.volumeDown() }
+        BotaoRotulado(Icons.Filled.VolumeOff, "Mudo", "Mudo", 56.dp) { vm.toggleMute() }
+        BotaoRotulado(Icons.Filled.VolumeUp, "Aumentar volume", "Volume +", 56.dp) { vm.volumeUp() }
+    }
+}
+
 /** Canal ao vivo: sobe/desce de canal, troca de fonte, favorito. */
 @Composable
 private fun ControlesAoVivo(vm: AppViewModel) {
@@ -609,7 +654,6 @@ private fun ControlesAoVivo(vm: AppViewModel) {
     ) {
         BotaoRotulado(Icons.Filled.KeyboardArrowDown, "Canal anterior", "Canal −", 64.dp) { vm.saimoCanalAnterior() }
         BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", "Fonte", 56.dp) { vm.saimoProximaFonte() }
-        BotaoRotulado(Icons.Filled.Star, "Favoritar", "Favorito", 56.dp) { vm.saimoFavoritar() }
         BotaoRotulado(Icons.Filled.KeyboardArrowUp, "Próximo canal", "Canal +", 64.dp) { vm.saimoCanalProximo() }
     }
 }
