@@ -427,6 +427,7 @@ fun RemoteScreen(vm: AppViewModel) {
                             size = minOf(dpadSize.coerceAtMost(maxH * 0.8f), maxHeight, maxWidth),
                             onButton = { vm.sendButton(it) },
                             onOkLongo = { vm.okLongo() },
+                            onOkLongoSolto = { vm.okLongoSolto() },
                         )
                     }
                 }
@@ -686,10 +687,12 @@ private fun BigDpad(
     size: androidx.compose.ui.unit.Dp,
     onButton: (String) -> Unit,
     onOkLongo: () -> Unit = { onButton("ENTER") },
+    onOkLongoSolto: () -> Unit = {},
 ) {
     val view = LocalView.current
     val atual by rememberUpdatedState(onButton)
     val atualLongo by rememberUpdatedState(onOkLongo)
+    val atualSolto by rememberUpdatedState(onOkLongoSolto)
     var zona by remember { mutableStateOf<String?>(null) }
     var ultima by remember { mutableStateOf("UP") }
     val okSize = (size * 0.46f).coerceIn(80.dp, 124.dp)
@@ -741,6 +744,7 @@ private fun BigDpad(
                     if (z != "ENTER") atual(z)
                     var espera = if (z == "ENTER") OK_LONGO_MS else 380L
                     var okLongoFeito = false
+                    try {
                     while (true) {
                         val ev = withTimeoutOrNull(espera) { awaitPointerEvent() }
                         if (ev == null) {
@@ -764,6 +768,10 @@ private fun BigDpad(
                             break
                         }
                         ev.changes.forEach { it.consume() }
+                    }
+                    } finally {
+                        // inclusive se o gesto for cancelado: nunca deixa o clique preso na TV
+                        if (okLongoFeito) atualSolto()
                     }
                     zona = null
                 }

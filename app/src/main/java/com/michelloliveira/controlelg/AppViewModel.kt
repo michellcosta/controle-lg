@@ -1326,10 +1326,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (o mesmo do OK longo do controle da LG). Se a TV não abrir menu, vale como OK normal.
      */
     fun okLongo() = launchTv {
-        val noSaimo = tv.foregroundApp.value == saimoAppId && ponte?.conectado() == true
-        val abriu = noSaimo && saimoPerguntar("okLongo")?.optBoolean("abriu") == true
-        if (!abriu) tv.button("ENTER")
+        if (tv.foregroundApp.value == saimoAppId && ponte?.conectado() == true) {
+            // dentro do NX Connect: menu de opções (se a tela não tiver, não faz nada)
+            saimoPerguntar("okLongo")
+            return@launchTv
+        }
+        // fora dele (tela inicial da LG, outros apps): segura o clique até soltar o dedo
+        okSegurando = true
+        tv.segurarOk(true)
     }
+
+    /** Dedo saiu do OK depois de um OK longo: solta o clique que está sendo segurado na TV. */
+    fun okLongoSolto() = launchTv {
+        if (okSegurando) {
+            okSegurando = false
+            tv.segurarOk(false)
+        }
+    }
+
+    @Volatile private var okSegurando = false
     fun volumeUp() = launchTv { tv.volumeUp() }
     fun volumeDown() = launchTv { tv.volumeDown() }
     fun setVolume(v: Int) = launchTv { tv.setVolume(v) }

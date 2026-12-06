@@ -596,6 +596,15 @@ class TvClient(private val context: Context, private val repo: TvRepository) {
         return pointer.button(name)
     }
 
+    /**
+     * Segura (ou solta) o clique do ponteiro, como o botão OK do Magic Remote.
+     * É o que a TV entende como "pressionar e segurar" (ex.: editar apps na tela inicial).
+     */
+    suspend fun segurarOk(baixo: Boolean): Boolean {
+        if (!ensurePointerSocket()) return false
+        return pointer.move(0, 0, baixo)
+    }
+
     suspend fun powerOff() {
         // TV vai derrubar o socket ao desligar: não reconectar automaticamente
         manualClose = true
