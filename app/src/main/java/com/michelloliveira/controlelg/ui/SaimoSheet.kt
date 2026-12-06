@@ -379,19 +379,26 @@ private fun AgoraTocando(
             ),
     ) {
     if (capaFundo.isNotBlank()) {
-        AsyncImage(
-            model = capaFundo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            alignment = Alignment.TopCenter,
-            onSuccess = { capaPronta = true },
-            modifier = Modifier.matchParentSize().alpha(capaAlpha),
-        )
-        Box(
-            Modifier.matchParentSize().alpha(capaAlpha).background(
-                Brush.verticalGradient(listOf(Color(0xCC0F131A), Color(0xE60F131A), Color(0xF20F131A))),
-            ),
-        )
+        // capa só no lado direito, na altura do cartão, esmaecendo para a esquerda (onde fica o texto)
+        Box(Modifier.align(Alignment.CenterEnd).matchParentSize().alpha(capaAlpha)) {
+            AsyncImage(
+                model = capaFundo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.Center,
+                onSuccess = { capaPronta = true },
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.42f),
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(
+                        0.0f to Color(0xFF0F131A),
+                        0.55f to Color(0xF20F131A),
+                        1.0f to Color(0x990F131A),
+                    ),
+                ),
+            )
+        }
     }
     Column(
         Modifier.fillMaxWidth().padding(18.dp),
