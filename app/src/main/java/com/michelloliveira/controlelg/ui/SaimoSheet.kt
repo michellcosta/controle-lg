@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -94,6 +96,7 @@ import androidx.compose.ui.unit.sp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.CanalTv
 import com.michelloliveira.controlelg.EpgCanal
+import com.michelloliveira.controlelg.ProgramaTv
 import androidx.compose.runtime.LaunchedEffect
 import com.michelloliveira.controlelg.ui.components.CircleButton
 import com.michelloliveira.controlelg.ui.components.PillButton
@@ -219,6 +222,7 @@ private fun SaimoHome(vm: AppViewModel) {
         val canalVivo = tocando?.takeIf { it.optBoolean("aoVivo") }?.optString("titulo").orEmpty()
         val epgMapa by vm.vitrineEpg.collectAsState()
         val favItens by vm.vitrineFavItens.collectAsState()
+        val guiaMapa by vm.vitrineGuia.collectAsState()
         var agoraMs by remember { mutableStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) {
             vm.vitrineCarregarLista()
@@ -236,6 +240,8 @@ private fun SaimoHome(vm: AppViewModel) {
                 tocando, ligada,
                 epg = epgMapa[canalVivo], agoraMs = agoraMs,
                 favorito = canalFav,
+                guia = guiaMapa[canalVivo],
+                onAbrirGuia = { if (canalVivo.isNotBlank()) vm.vitrineCarregarGuia(canalVivo) },
                 onFavoritar = {
                     vm.vitrineMarcarFavoritoCanal(
                         CanalTv(canalVivo, tocando?.optString("logo").orEmpty(), tocando?.optString("categoria").orEmpty()),
@@ -339,13 +345,25 @@ private fun AgoraTocando(
     agoraMs: Long = 0L,
     favorito: Boolean = false,
     onFavoritar: () -> Unit = {},
+    guia: List<ProgramaTv>? = null,
+    onAbrirGuia: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(22.dp)
+    var aberto by remember { mutableStateOf(false) }
+    val temEpg = t?.optBoolean("aoVivo") == true && programaNoAr(epg, agoraMs) != null
+    // trocou de canal: recolhe
+    LaunchedEffect(t?.optString("titulo")) { aberto = false }
     Column(
         Modifier
             .fillMaxWidth()
             .background(buttonGradient(), shape)
             .border(1.dp, Stroke, shape)
+            .then(
+                if (temEpg) Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { aberto = !aberto; if (aberto) onAbrirGuia() } else Modifier,
+            )
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -409,6 +427,42 @@ private fun AgoraTocando(
                     color = TextoSuave,
                     maxLines = 1,
                 )
+            }
+            // programação do resto do dia: abre ao tocar no cartão
+            val giro by animateFloatAsState(if (aberto) 180f else 0f, tween(200, easing = EaseOut), label = "giro")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (aberto) "Recolher programação" else "Ver programação",
+                    tint = TextoSuave,
+                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = giro },
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = aberto,
+                enter = androidx.compose.animation.expandVertically(tween(220, easing = EaseOut)) + fadeIn(tween(220)),
+                exit = androidx.compose.animation.shrinkVertically(tween(180, easing = EaseOut)) + fadeOut(tween(120)),
+            ) {
+                val proximos = remember(guia, noAr, agoraMs / 60_000) {
+                    (guia ?: emptyList()).filter { it.fim > agoraMs && it.ini >= noAr.fim - 1000 }.sortedBy { it.ini }.take(16)
+                }
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (guia == null) {
+                        Text("Carregando programação…", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+                    } else if (proximos.isEmpty()) {
+                        Text("Sem mais programas na grade.", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
+                    } else {
+                        proximos.forEach { p ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(horaCurta(p.ini), style = MaterialTheme.typography.labelMedium, color = Mint)
+                                Text(p.titulo, style = MaterialTheme.typography.bodySmall, color = Texto, maxLines = 2, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
