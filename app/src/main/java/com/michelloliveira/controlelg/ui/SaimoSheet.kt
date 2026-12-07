@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.SportsSoccer
 import androidx.compose.material.icons.filled.Star
@@ -294,11 +295,16 @@ private fun SaimoHome(vm: AppViewModel) {
             }
             StaggerIn(2) { ControlesVolume(vm) }
         }
+        val radioTocando = estado?.optJSONObject("radio")
+        if (radioTocando != null) {
+            StaggerIn(2) { CartaoRadioTocando(vm, radioTocando) }
+            StaggerIn(2) { ControlesVolume(vm) }
+        }
 
         // atalhos compactos (Início e Continuar viraram a própria home e a fileira abaixo)
         StaggerIn(3) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                destinos.filter { it.secao in listOf("aovivo", "jogos", "ondemand", "favoritos") }.forEach { d ->
+                destinos.filter { it.secao in listOf("aovivo", "jogos", "ondemand", "favoritos", "radios") }.forEach { d ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         CircleButton(sizeDp = 54.dp, onClick = { vm.saimoDestino(d) }) {
                             Icon(d.icone, contentDescription = d.rotulo, tint = Texto, modifier = Modifier.size(22.dp))
@@ -1042,6 +1048,7 @@ private val destinos = listOf(
     DestinoSaimo("jogos", "Jogos", Icons.Filled.SportsSoccer),
     DestinoSaimo("ondemand", "On Demand", Icons.Filled.VideoLibrary),
     DestinoSaimo("favoritos", "Favoritos", Icons.Filled.Favorite),
+    DestinoSaimo("radios", "Rádios", Icons.Filled.Radio),
     DestinoSaimo("continuar", "Continuar", Icons.Filled.History),
 )
 
@@ -1052,6 +1059,7 @@ private fun AppViewModel.saimoDestino(d: DestinoSaimo) {
         "jogos" -> 3
         "favoritos" -> 4
         "ondemand" -> 5
+        "radios" -> 6
         else -> -1
     }
     when {

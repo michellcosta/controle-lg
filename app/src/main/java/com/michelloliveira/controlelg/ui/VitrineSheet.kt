@@ -128,9 +128,9 @@ fun VitrineContent(vm: AppViewModel) {
     // sem o Saimo na TV só existe a busca (YouTube e apps); as outras abas dependem dele
     val temSaimo = ligada || fg == "com.nxconnect.tv" || apps.any { it.id == "com.nxconnect.tv" }
     // o Início já mora na home do Saimo (card); aqui ficam Buscar, Ao vivo, Jogos e Lista (índices 1..4)
-    val abas = listOf("Buscar", "Ao vivo", "Jogos", "On Demand", "Favoritos")
-    // posição da pílula -> número da aba (On Demand é a 5, Favoritos segue 4)
-    val abaIds = listOf(1, 2, 3, 5, 4)
+    val abas = listOf("Buscar", "Ao vivo", "Jogos", "On Demand", "Favoritos", "Rádios")
+    // posição da pílula -> número da aba (On Demand é a 5, Favoritos segue 4, Rádios é a 6)
+    val abaIds = listOf(1, 2, 3, 5, 4, 6)
     val cheio = LocalCardCheio.current
     val altura = (LocalConfiguration.current.screenHeightDp * 0.78f).dp
     val alturaMod = if (cheio) Modifier.fillMaxHeight() else Modifier.height(altura)
@@ -151,6 +151,7 @@ fun VitrineContent(vm: AppViewModel) {
             3 -> vm.vitrineCarregarJogos()
             4 -> vm.vitrineCarregarLista()
             5 -> vm.vitrineCarregarDescobrir()
+            6 -> vm.vitrineCarregarRadios()
         }
     }
 
@@ -193,6 +194,7 @@ fun VitrineContent(vm: AppViewModel) {
                 2 -> AbaAoVivo(vm)
                 3 -> AbaJogos(vm)
                 5 -> AbaInicio(vm)
+                6 -> AbaRadios(vm)
                 else -> AbaLista(vm)
             }
         }

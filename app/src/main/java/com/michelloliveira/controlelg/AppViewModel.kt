@@ -729,6 +729,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saimoCanalAnterior() = saimoOrdem("canalAnterior", "Canal anterior")
     fun saimoProximaFonte() = saimoOrdem("proximaFonte", "Trocando de fonte")
     fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
+    // ---- Rádios (NX Connect 2.4.0+): lista e controle pelo celular -----------
+
+    val vitrineRadios = MutableStateFlow<List<RadioTv>>(emptyList())
+    val vitrineRadioAbas = MutableStateFlow<List<String>>(emptyList())
+    val vitrineRadioAba = MutableStateFlow("")
+
+    /** Pede à TV as rádios de uma aba (vazio = a padrão: Recentes, Favoritas ou Todas) ou a busca por [q]. */
+    fun vitrineCarregarRadios(aba: String = "", q: String = "") {
+        viewModelScope.launch {
+            val r = perguntar("radios", JSONObject().put("aba", aba).put("q", q)) ?: return@launch
+            val nomes = r.optJSONArray("abas")
+            vitrineRadioAbas.value = if (nomes == null) emptyList() else (0 until nomes.length()).map { nomes.optString(it) }
+            vitrineRadioAba.value = r.optString("aba")
+            vitrineRadios.value = r.optJSONArray("itens").mapObjs {
+                RadioTv(it.optString("nome"), it.optString("logo"), it.optString("estilo"), it.optBoolean("fav"))
+            }
+        }
+    }
+
+    /** Depois de favoritar: pede a lista de novo (um instante, a TV leva um momento para gravar). */
+    fun viewModelScopeRecarregarRadios(aba: String, q: String) {
+        viewModelScope.launch {
+            delay(700)
+            vitrineCarregarRadios(aba = aba, q = q)
+        }
+    }
+
+    fun saimoRadioTocar(nome: String) = saimoOrdem("radioTocar", "Rádio $nome") { put("nome", nome) }
+    fun saimoRadioAlternar() = saimoOrdem("radioAlternar", "Play/Pause da rádio")
+    fun saimoRadioProxima() = saimoOrdem("radioProx", "Próxima rádio")
+    fun saimoRadioAnterior() = saimoOrdem("radioAnt", "Rádio anterior")
+    fun saimoRadioParar() = saimoOrdem("radioParar", "Rádio parada")
+    fun saimoRadioTimer() = saimoOrdem("radioTimer", "Timer da rádio")
+    fun saimoRadioFavoritar(nome: String) = saimoOrdem("radioFavoritar", "Favorito alternado") { put("nome", nome) }
+
     fun saimoContinuar() {
         saimoOrdem("continuar", "Continuar assistindo")
         voltarParaHomeDoSaimo()
@@ -903,7 +938,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showSettings.value = false
         repo.ativarPerfil(p, ip ?: p.ip)
         recarregarPerfis()
-        viewModelScope.launch { tv.connect(repo.tvIp!!) }
+        // TV fora da rede (desligada/em espera): manda o Wake-on-LAN e tenta
+        // conectar em seguida, como o botão de ligar. Achada na rede: conecta direto.
+        if (ip == null && p.macs.isNotEmpty()) powerOn()
+        else viewModelScope.launch { tv.connect(repo.tvIp!!) }
     }
 
     /** "Adicionar TV": desconecta e abre a busca, sem apagar as salvas. */
@@ -1612,6 +1650,8 @@ data class CanalAgora(
     val proximo: String,
     val progresso: Float,
 )
+
+data class RadioTv(val nome: String, val logo: String, val estilo: String, val fav: Boolean)
 
 data class JogoHoje(
     val casa: String,
