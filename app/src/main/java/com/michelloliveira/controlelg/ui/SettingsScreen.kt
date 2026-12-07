@@ -149,6 +149,8 @@ fun SettingsScreen(vm: AppViewModel) {
                     progress in 0..100 -> {
                         Text("Baixando… $progress%", style = MaterialTheme.typography.bodySmall, color = TextoSuave)
                         LinearProgressIndicator(
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                             progress = { progress / 100f },
                             modifier = Modifier.fillMaxWidth(),
                         )

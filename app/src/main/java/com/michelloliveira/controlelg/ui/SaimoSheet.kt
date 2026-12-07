@@ -520,6 +520,8 @@ private fun AgoraTocando(
             )
             val p = ((agoraMs - noAr.ini).toFloat() / (noAr.fim - noAr.ini).coerceAtLeast(1)).coerceIn(0f, 1f)
             androidx.compose.material3.LinearProgressIndicator(
+                gapSize = 0.dp,
+                drawStopIndicator = {},
                 progress = { p },
                 modifier = Modifier.fillMaxWidth().height(3.dp),
                 color = Color.White,
@@ -798,7 +800,7 @@ private fun ControlesAoVivo(vm: AppViewModel) {
         verticalAlignment = Alignment.Top,
     ) {
         BotaoRotulado(Icons.Filled.KeyboardArrowDown, "Canal anterior", "Canal −", 64.dp) { vm.saimoCanalAnterior() }
-        BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", "Fonte", 56.dp) { vm.saimoProximaFonte() }
+        BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", "Fonte", 64.dp) { vm.saimoProximaFonte() }
         BotaoRotulado(Icons.Filled.KeyboardArrowUp, "Próximo canal", "Canal +", 64.dp) { vm.saimoCanalProximo() }
     }
 }
@@ -953,7 +955,7 @@ private fun PainelEpisodios(vm: AppViewModel, onVoltar: () -> Unit) {
     val daAtual = d.lista.firstOrNull { it.i == d.atual }?.temporada
     var escolhida by remember(temporadas) { mutableStateOf(daAtual ?: temporadas.first()) }
     if (temporadas.size > 1) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LinhaChips {
             items(temporadas) { t -> Selo(if (t > 0) "Temporada $t" else "Episódios", t == escolhida) { escolhida = t } }
         }
     }

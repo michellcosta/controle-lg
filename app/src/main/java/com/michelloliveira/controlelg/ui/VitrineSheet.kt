@@ -82,6 +82,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -310,17 +313,54 @@ private fun Cartao(
     }
 }
 
+/** Fileira de filtros: rola na horizontal e esmaece a borda onde ainda há itens escondidos. */
 @Composable
-internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boolean = false) {
+internal fun LinhaChips(modifier: Modifier = Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    val st = rememberLazyListState()
+    LazyRow(
+        modifier.bordasEsmaecidas(st),
+        state = st,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+internal fun Modifier.bordasEsmaecidas(state: androidx.compose.foundation.lazy.LazyListState, largura: Dp = 28.dp): Modifier {
+    val w = with(androidx.compose.ui.platform.LocalDensity.current) { largura.toPx() }
+    return this
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            if (state.canScrollForward) {
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                    topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f),
+                    size = androidx.compose.ui.geometry.Size(w, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+            if (state.canScrollBackward) {
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                    size = androidx.compose.ui.geometry.Size(w, size.height),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+        }
+}
+
+@Composable
+internal fun Capa(url: String, largura: Dp = 54.dp, altura: Dp = 78.dp, logo: Boolean = false, vazio: androidx.compose.ui.graphics.vector.ImageVector? = null) {
     Box(
         Modifier
             .size(largura, altura)
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFF1C2330)),
     ) {
-        if (url.isBlank() && !logo) {
-            // sem capa no acervo: um ícone discreto no lugar do retângulo vazio
-            Icon(Icons.Filled.Movie, null, tint = Color(0x44FFFFFF), modifier = Modifier.align(Alignment.Center).size((largura.value * 0.4f).dp))
+        if (url.isBlank()) {
+            // sem capa ou logo: um ícone discreto no lugar do quadrado vazio
+            Icon(vazio ?: if (logo) Icons.Filled.LiveTv else Icons.Filled.Movie, null, tint = Color(0x44FFFFFF), modifier = Modifier.align(Alignment.Center).size((largura.value * 0.4f).dp))
         }
         if (url.isNotBlank()) {
             // pôster preenche (Crop); logo de canal aparece inteiro (Fit) com respiro, nunca cortado
@@ -431,8 +471,8 @@ private fun abrirItem(vm: AppViewModel, it: ItemVitrine) {
 
 @Composable
 private fun LinhaItem(it: ItemVitrine) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (it.tipo == "channel") Capa(it.capa, 64.dp, 64.dp, logo = true) else Capa(it.capa)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (it.tipo == "channel") Capa(it.capa, 56.dp, 56.dp, logo = true) else Capa(it.capa)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(it.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
             val tipo = when (it.tipo) { "movie" -> "Filme"; "series" -> "Série"; else -> "Canal ao vivo" }
@@ -465,7 +505,7 @@ private fun AbaInicio(vm: AppViewModel) {
     LaunchedEffect(sel) { if (sel.isNotEmpty() && secoes[sel] == null) vm.vitrineCarregarSecao(sel) }
     val filtradas = if (sel.isEmpty()) filas else (secoes[sel] ?: emptyList())
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LinhaChips {
         items(cats.size, contentType = { "item" }) { i ->
             val (nome, chave) = cats[i]
             ChipVitrine(nome, sel == chave) {
@@ -486,6 +526,8 @@ private fun AbaInicio(vm: AppViewModel) {
                         Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
                         if (c.dur > 0) {
                             LinearProgressIndicator(
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
                                 progress = { (c.pos.toFloat() / c.dur).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(3.dp),
                                 color = Color.White,
@@ -602,6 +644,8 @@ internal fun HomeAoVivo(vm: AppViewModel) {
                         Text(atual?.titulo ?: "Sem guia agora", style = MaterialTheme.typography.bodyMedium, color = if (atual != null) Texto else TextoSuave, maxLines = 1)
                         val prog = if (atual != null) ((agoraMs - atual.ini).toFloat() / (atual.fim - atual.ini).coerceAtLeast(1)).coerceIn(0f, 1f) else 0f
                         LinearProgressIndicator(
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
                             progress = { prog },
                             modifier = Modifier.fillMaxWidth().height(3.dp),
                             color = Color.White,
@@ -744,6 +788,8 @@ internal fun CartaoContinuar(e: ItemEmAndamento, onClick: () -> Unit) {
             PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(10.dp))
             if (e.dur > 0) {
                 LinearProgressIndicator(
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                     progress = { (e.pos.toFloat() / e.dur).coerceIn(0f, 1f) },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
                     color = Color.White,
@@ -823,7 +869,7 @@ private fun AbaAoVivo(vm: AppViewModel) {
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LinhaChips {
             item { ChipVitrine("Favoritos", cat == "Favoritos") { cat = "Favoritos" } }
             item { ChipVitrine("Todos", cat == "Todos") { cat = "Todos" } }
             items(categorias.size, contentType = { "item" }) { i ->
@@ -991,6 +1037,8 @@ private fun CartaoCanal(
             if (atual != null) {
                 val p by animateFloatAsState(((agoraMs - atual.ini).toFloat() / (atual.fim - atual.ini).coerceAtLeast(1)).coerceIn(0f, 1f), tween(400, easing = EaseOut), label = "progCanal")
                 LinearProgressIndicator(
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                     progress = { p },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
                     color = Color.White,
@@ -1070,6 +1118,8 @@ private fun LinhaCanal(c: CanalAgora) {
                 Text(c.agora, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
                 val p by animateFloatAsState(c.progresso, tween(400, easing = EaseOut), label = "prog")
                 LinearProgressIndicator(
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
                     progress = { p },
                     modifier = Modifier.fillMaxWidth().height(3.dp),
                     color = Color.White,
@@ -1159,7 +1209,7 @@ private fun AbaJogos(vm: AppViewModel) {
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (esportes.size > 1) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinhaChips {
                 item { ChipVitrine("Todos", esporte == null) { esporte = null; campeonato = null } }
                 items(esportes) { (nome, n) ->
                     ChipVitrine("$nome · $n", esporte == nome) { esporte = nome; campeonato = null }
@@ -1167,7 +1217,7 @@ private fun AbaJogos(vm: AppViewModel) {
             }
         }
         if (esporte != null && campeonatos.size > 1) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinhaChips {
                 item { ChipVitrine("Todos os campeonatos", campeonato == null) { campeonato = null } }
                 items(campeonatos) { (nome, n) ->
                     ChipVitrine("$nome · $n", campeonato == nome) { campeonato = nome }
@@ -1223,7 +1273,7 @@ private fun CartaoJogo(j: JogoHoje, agora: Long, index: Int, onAbrir: () -> Unit
             // campeonato + selo (ao vivo em vermelho, ou o horário)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (j.ligaLogo.isNotBlank()) Capa(j.ligaLogo, 20.dp, 20.dp, logo = true)
-                Text(j.liga, style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(j.liga.trim().trimEnd('-', ' '), style = MaterialTheme.typography.labelMedium, color = TextoSuave, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val selo = if (vivo) "AO VIVO" + if (j.resumo.isNotBlank()) " ${tempoLegivel(j.resumo)}" else ""
                 else if (j.inicio > 0) quandoJogo(j.inicio, agora) else j.resumo
                 val forma = RoundedCornerShape(10.dp)
@@ -1298,6 +1348,8 @@ private fun AbaLista(vm: AppViewModel) {
                         Text(c.titulo, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 2)
                         if (c.dur > 0) {
                             LinearProgressIndicator(
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
                                 progress = { (c.pos.toFloat() / c.dur).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().height(3.dp),
                                 color = Color.White,

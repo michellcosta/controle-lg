@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
@@ -103,7 +104,7 @@ internal fun AbaRadios(vm: AppViewModel) {
             ),
         )
         if (filtro.trim().length < 2 && abas.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinhaChips {
                 items(abas.size, contentType = { "item" }) { i ->
                     ChipVitrine(abas[i], abas[i] == abaAtual) { vm.vitrineCarregarRadios(aba = abas[i]) }
                 }
@@ -141,7 +142,7 @@ internal fun AbaRadios(vm: AppViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Capa(r.logo, 48.dp, 48.dp, logo = true)
+                        Capa(r.logo, 48.dp, 48.dp, logo = true, vazio = Icons.Filled.Radio)
                         Column(Modifier.weight(1f)) {
                             Text(r.nome, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
                             // a rádio no ar só ganha um pontinho verde; borda e fundo seguem iguais aos outros itens
@@ -197,7 +198,7 @@ internal fun CartaoRadioTocando(vm: AppViewModel, r: JSONObject) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Capa(r.optString("logo"), 56.dp, 56.dp, logo = true)
+            Capa(r.optString("logo"), 56.dp, 56.dp, logo = true, vazio = Icons.Filled.Radio)
             Column(Modifier.weight(1f)) {
                 Text("RÁDIO", style = MaterialTheme.typography.labelSmall, color = TextoSuave)
                 Text(nome, style = MaterialTheme.typography.titleMedium, color = Texto, maxLines = 1)
