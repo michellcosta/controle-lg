@@ -67,6 +67,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -208,39 +210,68 @@ fun VitrineContent(vm: AppViewModel) {
 @Composable
 private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit) {
     val trilho = RoundedCornerShape(18.dp)
-    Row(
+    val lista = rememberLazyListState()
+    // seis abas não cabem juntas: a barra rola e a aba escolhida sempre fica à vista
+    LaunchedEffect(selecionada) { lista.animateScrollToItem((selecionada - 1).coerceAtLeast(0)) }
+    Box(
         Modifier
             .fillMaxWidth()
             .background(Superficie, trilho)
             .border(1.dp, Stroke, trilho)
-            .padding(4.dp),
+            .clip(trilho),
+    ) {
+    LazyRow(
+        Modifier.fillMaxWidth(),
+        state = lista,
+        contentPadding = PaddingValues(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        nomes.forEachIndexed { i, nome ->
+        items(nomes.size, contentType = { "aba" }) { i ->
+            val nome = nomes[i]
             val ativa = i == selecionada
             val fundo by animateColorAsState(if (ativa) Color(0xFF2A3342) else Color.Transparent, tween(150, easing = EaseOut), label = "abaFundo")
             val cor by animateColorAsState(if (ativa) Texto else TextoSuave, tween(150, easing = EaseOut), label = "abaCor")
             val interacao = remember { MutableInteractionSource() }
             Box(
                 Modifier
-                    .weight(if (nome.length > 8) 1.65f else 1f)
                     .height(38.dp)
                     .pressScale(interacao, 0.96f, hapticOnPress = true)
                     .background(fundo, RoundedCornerShape(14.dp))
-                    .clickable(interactionSource = interacao, indication = null) { onSelect(i) },
+                    .clickable(interactionSource = interacao, indication = null) { onSelect(i) }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(14.dp))
                 Text(
                     nome,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.labelLarge,
                     color = cor,
                     maxLines = 1,
                     softWrap = false,
                 )
             }
         }
+    }
+    // esmaece a borda onde ainda há abas escondidas: avisa que a barra rola
+    val temMaisDepois by remember { derivedStateOf { lista.canScrollForward } }
+    val temMaisAntes by remember { derivedStateOf { lista.canScrollBackward } }
+    BordaEsmaecida(visivel = temMaisAntes, aEsquerda = true, Modifier.align(Alignment.CenterStart))
+    BordaEsmaecida(visivel = temMaisDepois, aEsquerda = false, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun BordaEsmaecida(visivel: Boolean, aEsquerda: Boolean, modifier: Modifier) {
+    val alfa by animateFloatAsState(if (visivel) 1f else 0f, tween(150, easing = EaseOut), label = "abaBorda")
+    if (alfa > 0.01f) {
+        val cores = if (aEsquerda) listOf(Superficie, Color.Transparent) else listOf(Color.Transparent, Superficie)
+        Box(
+            modifier
+                .width(36.dp)
+                .height(46.dp)
+                .alpha(alfa)
+                .background(Brush.horizontalGradient(cores)),
+        )
     }
 }
 
