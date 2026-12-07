@@ -139,19 +139,31 @@ fun GerenciarTvs(vm: AppViewModel) {
     var editando by remember { mutableStateOf<TvRepository.TvPerfil?>(null) }
     var apagando by remember { mutableStateOf<TvRepository.TvPerfil?>(null) }
 
+    val emUso by vm.perfilAtualId.collectAsState()
     perfis.sortedByDescending { it.ultimoUso }.forEach { p ->
+        val ativa = p.id == emUso
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp),
+            Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Icon(
+                Icons.Filled.Tv, null,
+                tint = if (ativa) Color(0xFFE5484D) else Color(0xFF6B7480),
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.nome, style = MaterialTheme.typography.titleSmall)
-                Text(p.ip, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.nome, style = MaterialTheme.typography.titleSmall, color = Color(0xFFE6EAF0), maxLines = 1)
+                    if (ativa) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("EM USO", style = MaterialTheme.typography.labelSmall, color = Color(0xFF7DFFB3))
+                    }
+                }
+                Text(p.ip, style = MaterialTheme.typography.bodySmall, color = Color(0xFF9AA3AE))
             }
-            IconButton(onClick = { editando = p }) { Icon(Icons.Filled.Edit, "Renomear") }
-            IconButton(onClick = { apagando = p }) { Icon(Icons.Filled.Delete, "Apagar") }
+            IconButton(onClick = { editando = p }) { Icon(Icons.Filled.Edit, "Renomear", tint = Color(0xFF9AA3AE), modifier = Modifier.size(20.dp)) }
+            IconButton(onClick = { apagando = p }) { Icon(Icons.Filled.Delete, "Apagar", tint = Color(0xFF9AA3AE), modifier = Modifier.size(20.dp)) }
         }
     }
 

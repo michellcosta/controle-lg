@@ -6,6 +6,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
@@ -24,12 +26,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -51,7 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.michelloliveira.controlelg.AppViewModel
+import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.hapticTap
+import com.michelloliveira.controlelg.ui.theme.Stroke
+import com.michelloliveira.controlelg.ui.theme.buttonGradient
 
 /**
  * Overlay: YouTube na TV — pareamento por código (Lounge), pesquisa por voz
@@ -66,13 +71,13 @@ fun YouTubeOverlay(vm: AppViewModel) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.closeYouTubeOverlay() }) {
-                Icon(Icons.Filled.Close, contentDescription = "Fechar")
+                Icon(Icons.Filled.Close, contentDescription = "Fechar", tint = YtTexto)
             }
-            Text("YouTube na TV", style = MaterialTheme.typography.titleMedium)
+            Text("YouTube na TV", style = MaterialTheme.typography.titleLarge, color = YtTexto)
         }
 
         if (!paired) {
@@ -80,8 +85,8 @@ fun YouTubeOverlay(vm: AppViewModel) {
         } else {
             VoiceSearchSection(vm)
             Spacer(Modifier.height(18.dp))
-            OutlinedButton(onClick = { vm.unpairYouTube() }) {
-                Text("Desvincular do YouTube da TV")
+            PillButton(onClick = { vm.unpairYouTube() }, modifier = Modifier.fillMaxWidth(), heightDp = 48.dp) {
+                Text("Desvincular do YouTube da TV", style = MaterialTheme.typography.labelLarge, color = YtSuave)
             }
         }
     }
@@ -95,38 +100,46 @@ private fun PairingSection(vm: AppViewModel) {
     val error by vm.ytError.collectAsState()
     var code by remember { mutableStateOf("") }
 
-    Text(
-        "Vincule o app ao YouTube da TV — sem teclado virtual:\n\n" +
-            "1. Abra o YouTube na TV\n" +
-            "2. Configurações do app → “Vincular com código da TV”\n" +
-            "3. Digite aqui o código de 12 dígitos",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 12.dp),
-    )
+    Spacer(Modifier.height(12.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(buttonGradient(), RoundedCornerShape(20.dp))
+            .border(1.dp, Stroke, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Vincule o app ao YouTube da TV, sem teclado virtual", style = MaterialTheme.typography.titleSmall, color = YtTexto)
+        YtPasso(1, "Abra o YouTube na TV")
+        YtPasso(2, "Configurações do app → “Vincular com código da TV”")
+        YtPasso(3, "Digite aqui o código de 12 dígitos")
+    }
     OutlinedTextField(
         value = code,
         onValueChange = { v -> if (v.length <= 12 && v.all { it.isDigit() }) code = v },
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 16.dp),
-        placeholder = { Text("123 456 789 012") },
+        placeholder = { Text("123 456 789 012", color = YtSuave) },
         singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        colors = ytCampoCores(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         enabled = !busy,
     )
-    Button(
-        onClick = { vm.pairYouTube(code) },
-        enabled = !busy && code.length >= 6,
+    val podeVincular = !busy && code.length >= 6
+    PillButton(
+        onClick = { if (podeVincular) vm.pairYouTube(code) },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 12.dp)
+            .alpha(if (podeVincular || busy) 1f else 0.4f),
+        heightDp = 52.dp,
     ) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text("Vincular", style = MaterialTheme.typography.labelLarge, color = YtTexto)
         }
-        Text("Vincular")
     }
     error?.let { msg ->
         Text(
@@ -180,7 +193,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
     Spacer(Modifier.height(16.dp))
 
     // ------------------------------------------------- busca por voz
-    Button(
+    PillButton(
         onClick = {
             view.hapticTap()
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -199,10 +212,12 @@ private fun VoiceSearchSection(vm: AppViewModel) {
             }
         },
         modifier = Modifier.fillMaxWidth(),
+        heightDp = 56.dp,
     ) {
-        Icon(Icons.Filled.Mic, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text("Buscar falando")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.Mic, contentDescription = null, tint = YtTexto)
+            Text("Buscar falando", style = MaterialTheme.typography.labelLarge, color = YtTexto)
+        }
     }
 
     Spacer(Modifier.height(10.dp))
@@ -212,22 +227,25 @@ private fun VoiceSearchSection(vm: AppViewModel) {
         value = query,
         onValueChange = { query = it },
         modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("ou digite o que procurar…") },
+        placeholder = { Text("ou digite o que procurar…", color = YtSuave) },
         singleLine = true,
+        shape = RoundedCornerShape(18.dp),
+        colors = ytCampoCores(),
         enabled = !searching,
     )
-    Button(
-        onClick = { vm.searchYouTube(query) },
-        enabled = !searching && query.isNotBlank(),
+    val podeBuscar = !searching && query.isNotBlank()
+    PillButton(
+        onClick = { if (podeBuscar) vm.searchYouTube(query) },
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp),
+            .padding(top = 8.dp)
+            .alpha(if (podeBuscar || searching) 1f else 0.4f),
+        heightDp = 52.dp,
     ) {
-        if (searching) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text("Buscar", style = MaterialTheme.typography.labelLarge, color = YtTexto)
         }
-        Text("Buscar")
     }
 
     // ------------------------------------------ chave da API (uma vez)
@@ -237,7 +255,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
             "Para buscar, cole sua chave gratuita da YouTube Data API " +
                 "(console.cloud.google.com → ativar “YouTube Data API v3” → criar credencial “Chave de API”).",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = YtSuave,
             modifier = Modifier.padding(top = 14.dp),
         )
         OutlinedTextField(
@@ -246,22 +264,27 @@ private fun VoiceSearchSection(vm: AppViewModel) {
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp),
-            placeholder = { Text("AIza…") },
+            placeholder = { Text("AIza…", color = YtSuave) },
             singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            colors = ytCampoCores(),
         )
-        OutlinedButton(
-            onClick = { vm.setYtApiKey(effective) },
-            enabled = effective.isNotBlank(),
-            modifier = Modifier.padding(top = 8.dp),
+        PillButton(
+            onClick = { if (effective.isNotBlank()) vm.setYtApiKey(effective) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .alpha(if (effective.isNotBlank()) 1f else 0.4f),
+            heightDp = 48.dp,
         ) {
-            Text("Salvar chave")
+            Text("Salvar chave", style = MaterialTheme.typography.labelLarge, color = YtTexto)
         }
     } else if (!results.isEmpty() || searching) {
         // ---------------------------------------------- resultados
         Text(
             "Toque para tocar na TV:",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = YtSuave,
             modifier = Modifier.padding(top = 6.dp),
         )
         results.forEach { r ->
@@ -288,6 +311,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
                     Text(
                         r.title,
                         style = MaterialTheme.typography.bodySmall,
+                        color = YtTexto,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -295,7 +319,7 @@ private fun VoiceSearchSection(vm: AppViewModel) {
                         Text(
                             r.channel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = YtSuave,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -315,5 +339,34 @@ private fun VoiceSearchSection(vm: AppViewModel) {
                 .fillMaxWidth()
                 .padding(top = 10.dp),
         )
+    }
+}
+
+private val YtTexto = Color(0xFFE6EAF0)
+private val YtSuave = Color(0xFF9AA3AE)
+
+@Composable
+private fun ytCampoCores() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Color(0xFF141922),
+    unfocusedContainerColor = Color(0xFF141922),
+    disabledContainerColor = Color(0xFF141922),
+    focusedBorderColor = Color(0x33FFFFFF),
+    unfocusedBorderColor = Color(0x14FFFFFF),
+    cursorColor = Color.White,
+    focusedTextColor = YtTexto,
+    unfocusedTextColor = YtTexto,
+    disabledTextColor = YtSuave,
+)
+
+@Composable
+private fun YtPasso(n: Int, texto: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier.size(22.dp).background(Color(0xFF2A3342), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("$n", style = MaterialTheme.typography.labelSmall, color = YtTexto)
+        }
+        Text(texto, style = MaterialTheme.typography.bodyMedium, color = YtTexto)
     }
 }

@@ -10,6 +10,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.IconButton
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,6 +82,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.CanalAgora
@@ -220,7 +223,7 @@ private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit)
             val interacao = remember { MutableInteractionSource() }
             Box(
                 Modifier
-                    .weight(if (nome.length > 8) 1.35f else 1f)
+                    .weight(if (nome.length > 8) 1.65f else 1f)
                     .height(38.dp)
                     .pressScale(interacao, 0.96f, hapticOnPress = true)
                     .background(fundo, RoundedCornerShape(14.dp))
@@ -228,7 +231,14 @@ private fun Abas(nomes: List<String>, selecionada: Int, onSelect: (Int) -> Unit)
                 contentAlignment = Alignment.Center,
             ) {
                 PressGlow(interacao, Modifier.matchParentSize(), shape = RoundedCornerShape(14.dp))
-                Text(nome, style = MaterialTheme.typography.labelMedium, color = cor, maxLines = 1, softWrap = false)
+                Text(
+                    nome,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = 12.sp,
+                    color = cor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }
@@ -367,7 +377,7 @@ private fun AbaBusca(vm: AppViewModel, temSaimo: Boolean) {
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (itens.isNotEmpty()) {
                     item { Secao("No NX Connect") }
-                    items(itens.size) { i ->
+                    items(itens.size, contentType = { "item" }) { i ->
                         val it = itens[i]
                         Cartao(onClick = { abrirItem(vm, it) }, index = i) { LinhaItem(it) }
                     }
@@ -425,7 +435,7 @@ private fun AbaInicio(vm: AppViewModel) {
     val filtradas = if (sel.isEmpty()) filas else (secoes[sel] ?: emptyList())
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(cats.size) { i ->
+        items(cats.size, contentType = { "item" }) { i ->
             val (nome, chave) = cats[i]
             ChipVitrine(nome, sel == chave) {
                 sel = chave
@@ -455,13 +465,13 @@ private fun AbaInicio(vm: AppViewModel) {
                 }
             }
         }
-        items(filtradas.size) { fi ->
+        items(filtradas.size, contentType = { "item" }) { fi ->
             val fila = filtradas[fi]
             StaggerIn(fi.coerceAtMost(4)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Secao(fila.titulo)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(fila.itens.size) { ii ->
+                        items(fila.itens.size, contentType = { "item" }) { ii ->
                             val it = fila.itens[ii]
                             PosterCard(it) { abrirItem(vm, it) }
                         }
@@ -483,7 +493,7 @@ internal fun HomeContinuar(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Secao("Continuar assistindo")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(lista.size) { i -> CartaoContinuar(lista[i]) { vm.saimoRetomar(lista[i]) } }
+            items(lista.size, contentType = { "item" }) { i -> CartaoContinuar(lista[i]) { vm.saimoRetomar(lista[i]) } }
         }
     }
 }
@@ -527,7 +537,7 @@ internal fun HomeAoVivo(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Secao("Seus canais")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(canais.size) { i ->
+            items(canais.size, contentType = { "item" }) { i ->
                 val c = canais[i]
                 val e = epg[c.titulo]
                 val atual = when {
@@ -582,7 +592,7 @@ internal fun HomeCategorias(vm: AppViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Secao("On Demand")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cats.size) { i ->
+            items(cats.size, contentType = { "item" }) { i ->
                 val (nome, chave) = cats[i]
                 val urls = capas[chave].orEmpty()
                 val interacao = remember { MutableInteractionSource() }
@@ -647,6 +657,41 @@ internal fun HomeDestaque(vm: AppViewModel, item: ItemVitrine) {
             }
         }
         PressGlow(interacao, Modifier.matchParentSize(), shape = forma)
+    }
+}
+
+/**
+ * Destaques girando como na TV: até 6 títulos, troca sozinha a cada 9 s, dá para arrastar
+ * de lado, e os traços embaixo mostram quantos são e qual está ativo.
+ */
+@Composable
+internal fun HomeDestaques(vm: AppViewModel, itens: List<ItemVitrine>) {
+    if (itens.size < 2) {
+        itens.firstOrNull()?.let { HomeDestaque(vm, it) }
+        return
+    }
+    val pager = androidx.compose.foundation.pager.rememberPagerState(pageCount = { itens.size })
+    val arrastando by pager.interactionSource.collectIsDraggedAsState()
+    // gira sozinho; ao arrastar ou tocar, reinicia a contagem dos 9 s
+    LaunchedEffect(pager.currentPage, arrastando) {
+        if (arrastando) return@LaunchedEffect
+        delay(9_000)
+        pager.animateScrollToPage((pager.currentPage + 1) % itens.size, animationSpec = tween(350, easing = EaseOut))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.foundation.pager.HorizontalPager(
+            state = pager,
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { i -> HomeDestaque(vm, itens[i]) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            itens.indices.forEach { i ->
+                val ativo = i == pager.currentPage
+                val largura by animateDpAsState(if (ativo) 22.dp else 7.dp, tween(200, easing = EaseOut), label = "ponto")
+                val cor by animateColorAsState(if (ativo) Color.White else Color(0x44FFFFFF), tween(200, easing = EaseOut), label = "pontoCor")
+                Box(Modifier.padding(horizontal = 3.dp).height(5.dp).width(largura).clip(RoundedCornerShape(3.dp)).background(cor))
+            }
+        }
     }
 }
 
@@ -750,7 +795,7 @@ private fun AbaAoVivo(vm: AppViewModel) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { ChipVitrine("Favoritos", cat == "Favoritos") { cat = "Favoritos" } }
             item { ChipVitrine("Todos", cat == "Todos") { cat = "Todos" } }
-            items(categorias.size) { i ->
+            items(categorias.size, contentType = { "item" }) { i ->
                 val c = categorias[i]
                 ChipVitrine(c.nome, cat == c.nome) { cat = c.nome }
             }
@@ -977,7 +1022,7 @@ private fun AbaAgora(vm: AppViewModel) {
         return
     }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(canais.size) { i ->
+        items(canais.size, contentType = { "item" }) { i ->
             val c = canais[i]
             Cartao(onClick = { vm.saimoAbrirCanal(c.canal) }, index = i) { LinhaCanal(c) }
         }
@@ -1207,7 +1252,7 @@ private fun AbaLista(vm: AppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Secao("Continuar assistindo")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(emAndamento.size) { i ->
+                        items(emAndamento.size, contentType = { "item" }) { i ->
                             val e = emAndamento[i]
                             CartaoContinuar(e) { vm.saimoRetomar(e) }
                         }
@@ -1255,7 +1300,7 @@ private fun AbaLista(vm: AppViewModel) {
         } else if (favoritos.isNotEmpty()) {
             // TV mais antiga (sem capas): ainda mostra os nomes
             item { Secao("Favoritos") }
-            items(favoritos.size) { i ->
+            items(favoritos.size, contentType = { "item" }) { i ->
                 val nome = favoritos[i]
                 Cartao(onClick = { vm.vitrineAbrirDetalhe(ItemVitrine(nome, "series", 0, "", "", "")) }, index = i + 1) {
                     Text(nome, style = MaterialTheme.typography.bodyLarge, color = Texto, maxLines = 2, modifier = Modifier.padding(vertical = 4.dp))

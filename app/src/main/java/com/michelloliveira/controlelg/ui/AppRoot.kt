@@ -218,7 +218,11 @@ fun AppRoot(vm: AppViewModel) {
     }
 
     if (keyboard) {
-        ModalBottomSheet(onDismissRequest = { vm.closeKeyboardSheet() }) {
+        ModalBottomSheet(
+            onDismissRequest = { vm.closeKeyboardSheet() },
+            containerColor = Color(0xFF0F131A),
+            dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) },
+        ) {
             KeyboardSheetContent(vm)
         }
     }

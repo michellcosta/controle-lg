@@ -268,7 +268,9 @@ private fun SaimoHome(vm: AppViewModel) {
             if (canalVivo.isNotBlank()) vm.vitrineCarregarEpg(listOf(canalVivo))
         }
         val canalFav = canalVivo.isNotBlank() && favItens.any { it.tipo == "channel" && it.titulo == canalVivo }
-        StaggerIn(1) {
+        // rádio tocando: o cartão da rádio (abaixo) já diz o que toca; não mostra "Nada tocando no NX"
+        val radioNoAr = estado?.optJSONObject("radio") != null
+        if (!(tocando == null && radioNoAr)) StaggerIn(1) {
             AgoraTocando(
                 tocando, ligada,
                 epg = epgMapa[canalVivo], agoraMs = agoraMs,
@@ -327,8 +329,11 @@ private fun SaimoHome(vm: AppViewModel) {
         StaggerIn(4) { HomeContinuar(vm) }
         StaggerIn(5) { HomeAoVivo(vm) }
         StaggerIn(6) { HomeCategorias(vm) }
-        val destaque = filas.firstNotNullOfOrNull { f -> f.itens.firstOrNull { it.capa.isNotBlank() } }
-        if (destaque != null) StaggerIn(7) { HomeDestaque(vm, destaque) }
+        // mesmos destaques da TV: a fileira "Em alta" (ou a primeira com capas), até 6 títulos
+        val fila = filas.firstOrNull { it.titulo.contains("alta", ignoreCase = true) && it.itens.count { i -> i.capa.isNotBlank() } >= 2 }
+            ?: filas.firstOrNull { f -> f.itens.any { it.capa.isNotBlank() } }
+        val destaques = fila?.itens?.filter { it.capa.isNotBlank() }?.take(6).orEmpty()
+        if (destaques.isNotEmpty()) StaggerIn(7) { HomeDestaques(vm, destaques) }
         if (filas.isNotEmpty()) {
             StaggerIn(8) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

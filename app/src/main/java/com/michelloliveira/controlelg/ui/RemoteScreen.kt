@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.MyLocation
@@ -196,15 +197,15 @@ fun RemoteScreen(vm: AppViewModel) {
     ) {
         val dpadSize = minOf(
             maxWidth * 0.55f,
-            maxHeight * 0.30f,
-        ).coerceIn(160.dp, 252.dp)
+            maxHeight * 0.33f,
+        ).coerceIn(160.dp, 280.dp)
         val maxH = maxHeight
         val gap = (maxWidth * 0.05f).coerceIn(10.dp, 24.dp)
         // 5 círculos (⌨ ▦ 🎙 ▶ ⚙) + 4 espaçamentos + padding horizontal:
         // o tamanho deriva do espaço real, para nunca espremer nem estourar
         val midCircle = ((maxWidth.value - 32f - 4 * gap.value) / 5f).dp.coerceIn(38.dp, 56.dp)
         val sideCircle = (maxWidth * 0.125f).coerceIn(44.dp, 54.dp)
-        val mediaCircle = (maxWidth * 0.105f).coerceIn(40.dp, 48.dp)
+        val mediaCircle = (maxWidth * 0.125f).coerceIn(44.dp, 56.dp)
 
         Column(
             Modifier
@@ -286,8 +287,8 @@ fun RemoteScreen(vm: AppViewModel) {
 
             CircleButton(52.dp, onClick = { vm.toggleSettingsOverlay() }) {
                 Icon(
-                    Icons.Filled.Tune,
-                    contentDescription = "Ajustes",
+                    Icons.Filled.Settings,
+                    contentDescription = "Ajustes do app",
                     tint = Color(0xFFC9D1DC),
                     modifier = Modifier.size(22.dp),
                 )
@@ -336,7 +337,7 @@ fun RemoteScreen(vm: AppViewModel) {
             }
             CircleButton(midCircle, onClick = { vm.sendButton("QMENU") }) {
                 Icon(
-                    Icons.Filled.Settings,
+                    Icons.Filled.Menu,
                     contentDescription = "Menu rápido da TV",
                     tint = Color(0xFFE6EAF0),
                     modifier = Modifier.size(midCircle * 0.42f),
@@ -366,22 +367,23 @@ fun RemoteScreen(vm: AppViewModel) {
                 CircleButton(sideCircle, pressedScale = 0.9f, onClick = { vm.volumeUp() }) {
                     Text("+", fontSize = 22.sp, color = Color(0xFFE6EAF0))
                 }
-                Spacer(Modifier.height(10.dp))
-                // alto-falante abre o slider de volume
+                // alto-falante abre o slider de volume; o miolo tem altura fixa
+                // (a mesma do "CH") para os + e − dos dois lados ficarem na mesma linha
                 val spInteraction = remember { MutableInteractionSource() }
-                Icon(
-                    Icons.Filled.VolumeUp,
-                    contentDescription = "Volume",
-                    tint = Color(0xFFC9D1DC),
-                    modifier = Modifier
-                        .size(26.dp)
-                        .pressScale(spInteraction, 0.85f)
-                        .clickable(
-                            interactionSource = spInteraction,
-                            indication = null,
-                        ) { volumeSheet = true },
-                )
-                Spacer(Modifier.height(10.dp))
+                Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Filled.VolumeUp,
+                        contentDescription = "Volume",
+                        tint = Color(0xFFC9D1DC),
+                        modifier = Modifier
+                            .size(26.dp)
+                            .pressScale(spInteraction, 0.85f)
+                            .clickable(
+                                interactionSource = spInteraction,
+                                indication = null,
+                            ) { volumeSheet = true },
+                    )
+                }
                 CircleButton(sideCircle, pressedScale = 0.9f, onClick = { vm.volumeDown() }) {
                     Text("−", fontSize = 22.sp, color = Color(0xFFE6EAF0))
                 }
@@ -446,13 +448,13 @@ fun RemoteScreen(vm: AppViewModel) {
                 CircleButton(sideCircle, pressedScale = 0.9f, onClick = { vm.channelUp() }) {
                     Text("+", fontSize = 22.sp, color = Color(0xFFE6EAF0))
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "CH",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFF9AA3AE),
-                )
-                Spacer(Modifier.height(10.dp))
+                Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "CH",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF9AA3AE),
+                    )
+                }
                 CircleButton(sideCircle, pressedScale = 0.9f, onClick = { vm.channelDown() }) {
                     Text("−", fontSize = 22.sp, color = Color(0xFFE6EAF0))
                 }
@@ -559,12 +561,13 @@ fun RemoteScreen(vm: AppViewModel) {
         // ------------------------------------------------ botões coloridos
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
         ) {
-            ColorPill(Color(0xFFE5484D), Modifier.size(64.dp, 34.dp), desc = "Botão vermelho") { vm.sendButton("RED") }
-            ColorPill(Color(0xFF3DBE5B), Modifier.size(64.dp, 34.dp), desc = "Botão verde") { vm.sendButton("GREEN") }
-            ColorPill(Color(0xFFF5C518), Modifier.size(64.dp, 34.dp), desc = "Botão amarelo") { vm.sendButton("YELLOW") }
-            ColorPill(Color(0xFF4E7CF6), Modifier.size(64.dp, 34.dp), desc = "Botão azul") { vm.sendButton("BLUE") }
+            // menores e mais suaves: são pouco usados, não devem ser a parte mais forte da tela
+            ColorPill(Color(0xFFE5484D), Modifier.size(56.dp, 28.dp), desc = "Botão vermelho") { vm.sendButton("RED") }
+            ColorPill(Color(0xFF3DBE5B), Modifier.size(56.dp, 28.dp), desc = "Botão verde") { vm.sendButton("GREEN") }
+            ColorPill(Color(0xFFF5C518), Modifier.size(56.dp, 28.dp), desc = "Botão amarelo") { vm.sendButton("YELLOW") }
+            ColorPill(Color(0xFF4E7CF6), Modifier.size(56.dp, 28.dp), desc = "Botão azul") { vm.sendButton("BLUE") }
         }
 
         Spacer(Modifier.height(14.dp))
@@ -597,12 +600,7 @@ fun RemoteScreen(vm: AppViewModel) {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        // busca e voz vivem na folha de busca (microfone) e no overlay do YouTube (▶)
         Spacer(Modifier.height(10.dp))
-
-        Spacer(Modifier.height(16.dp))
     }
 
     } // BoxWithConstraints
@@ -874,7 +872,7 @@ private fun ColorPill(
         modifier
             .semantics { contentDescription = desc }
             .pressScale(interaction, 0.93f)
-            .background(color, shape)
+            .background(color.copy(alpha = 0.72f), shape)
             .border(1.dp, Stroke, shape)
             .clickable(
                 interactionSource = interaction,
@@ -943,7 +941,8 @@ private fun TouchpadSurface(
         if (!showHint) hintVisible = false
     }
     val hintAlpha by animateFloatAsState(
-        targetValue = if (hintVisible) 1f else 0f,
+        // depois de aprender, a dica fica só como marca-d'água (a área não parece vazia)
+        targetValue = if (hintVisible) 1f else 0.55f,
         animationSpec = tween(300, easing = EaseOut),
         label = "hintAlpha",
     )
@@ -1030,15 +1029,13 @@ private fun TouchpadSurface(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (hintAlpha > 0.01f) {
-            Text(
-                "arraste = mover · toque = OK · 2 dedos = rolar",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFF6B7480),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(hintAlpha),
-            )
-        }
+        Text(
+            "arraste = mover · toque = OK\n2 dedos = rolar",
+            style = MaterialTheme.typography.labelMedium,
+            color = Color(0xFF6B7480),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.alpha(hintAlpha).padding(horizontal = 24.dp),
+        )
     }
 }
 
@@ -1200,50 +1197,106 @@ private fun SaimoAgoraCard(vm: AppViewModel) {
     if (fg != "com.nxconnect.tv" && !ligada && !instalado) return
     val fechado = fg != "com.nxconnect.tv" && !ligada
     val t = estado?.optJSONObject("tocando")
+    val radio = estado?.optJSONObject("radio")
     val serie = t?.optString("serie").orEmpty()
-    val titulo = if (serie.isNotEmpty()) serie else t?.optString("titulo").orEmpty()
+    val titulo = when {
+        t != null -> if (serie.isNotEmpty()) serie else t.optString("titulo")
+        radio != null -> radio.optString("nome")
+        else -> ""
+    }
     val vivo = t?.optBoolean("aoVivo") == true
+    val dur = t?.optInt("dur") ?: 0
+    val pos = t?.optInt("pos") ?: 0
+    val progresso = if (t != null && !vivo && dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else null
     val detalhe = when {
         fechado -> "Toque para abrir na TV"
         !ligada -> "Conectando…"
-        t == null -> "Toque para controlar"
-        vivo -> "AO VIVO"
-        else -> "${mmss(t.optInt("pos"))} de ${mmss(t.optInt("dur"))}"
+        t != null && vivo -> "AO VIVO"
+        t != null -> "${mmss(pos)} de ${mmss(dur)}"
+        radio != null -> if (radio.optBoolean("tocando")) "RÁDIO · TOCANDO" else "RÁDIO · PAUSADA"
+        else -> "Toque para controlar"
     }
+    val capa = when {
+        t != null -> t.optString("logo")
+        radio != null -> radio.optString("logo")
+        else -> ""
+    }
+    val ativo = ligada && (t != null || radio != null)
     val cor by androidx.compose.animation.animateColorAsState(
         if (ligada) Color(0xFF7DFFB3) else Color(0xFFF5C518),
         androidx.compose.animation.core.tween(200, easing = EaseOut),
         label = "saimoStatus",
     )
+    // o cartão é a porta de entrada do NX: com algo tocando ganha capa e fica um pouco mais alto
     PillButton(
         onClick = { vm.openSaimoSheet() },
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-        heightDp = 60.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+        heightDp = if (ativo) 68.dp else 60.dp,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(Modifier.size(8.dp).background(cor, androidx.compose.foundation.shape.CircleShape))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    if (titulo.isNotEmpty()) titulo else "NX Connect",
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    color = Color(0xFFE6EAF0),
-                )
-                Text(
-                    detalhe,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (vivo) Color(0xFF7DFFB3) else Color(0xFF9AA3AE),
+        Box(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (capa.isNotBlank()) {
+                    AsyncImage(
+                        model = capa,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x22FFFFFF)),
+                    )
+                } else {
+                    Box(Modifier.size(8.dp).background(cor, CircleShape))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        if (titulo.isNotEmpty()) titulo else "NX Connect",
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color(0xFFE6EAF0),
+                    )
+                    Text(
+                        detalhe,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (vivo || radio != null) Color(0xFF7DFFB3) else Color(0xFF9AA3AE),
+                    )
+                }
+                Icon(
+                    androidx.compose.material.icons.Icons.Filled.ChevronRight,
+                    contentDescription = "Abrir controle do NX",
+                    tint = Color(0xFF9AA3AE),
                 )
             }
-            Icon(
-                androidx.compose.material.icons.Icons.Filled.ChevronRight,
-                contentDescription = "Abrir controle do NX",
-                tint = Color(0xFF9AA3AE),
-            )
+            if (progresso != null) {
+                // fio de progresso colado na base do cartão; só muda largura (graphicsLayer)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x22FFFFFF)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                scaleX = progresso
+                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                            }
+                            .background(Color(0xFF7DFFB3), CircleShape),
+                    )
+                }
+            }
         }
     }
 }

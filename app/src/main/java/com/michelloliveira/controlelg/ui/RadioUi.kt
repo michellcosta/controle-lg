@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -103,7 +104,7 @@ internal fun AbaRadios(vm: AppViewModel) {
         )
         if (filtro.trim().length < 2 && abas.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(abas.size) { i ->
+                items(abas.size, contentType = { "item" }) { i ->
                     ChipVitrine(abas[i], abas[i] == abaAtual) { vm.vitrineCarregarRadios(aba = abas[i]) }
                 }
             }
@@ -133,8 +134,8 @@ internal fun AbaRadios(vm: AppViewModel) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(if (ativa) Color(0xFF1B2A24) else Superficie, forma)
-                            .border(1.dp, if (ativa) Mint.copy(alpha = 0.5f) else Stroke, forma)
+                            .background(Superficie, forma)
+                            .border(1.dp, Stroke, forma)
                             .clickable { vm.saimoRadioTocar(r.nome) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -142,8 +143,17 @@ internal fun AbaRadios(vm: AppViewModel) {
                     ) {
                         Capa(r.logo, 48.dp, 48.dp, logo = true)
                         Column(Modifier.weight(1f)) {
-                            Text(r.nome, style = MaterialTheme.typography.titleSmall, color = if (ativa) Mint else Texto, maxLines = 1)
-                            Text(r.estilo, style = MaterialTheme.typography.bodySmall, color = TextoSuave, maxLines = 1)
+                            Text(r.nome, style = MaterialTheme.typography.titleSmall, color = Texto, maxLines = 1)
+                            // a rádio no ar só ganha um pontinho verde; borda e fundo seguem iguais aos outros itens
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (ativa) Box(Modifier.size(7.dp).background(Mint, CircleShape))
+                                Text(
+                                    if (ativa) "No ar · ${r.estilo}" else r.estilo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (ativa) Mint else TextoSuave,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                         Box(
                             Modifier
@@ -205,9 +215,20 @@ internal fun CartaoRadioTocando(vm: AppViewModel, r: JSONObject) {
             BotaoRadio(Icons.Filled.SkipPrevious, "Rádio anterior", 48.dp) { vm.saimoRadioAnterior() }
             BotaoRadio(if (tocando) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (tocando) "Pausar" else "Tocar", 64.dp) { vm.saimoRadioAlternar() }
             BotaoRadio(Icons.Filled.SkipNext, "Próxima rádio", 48.dp) { vm.saimoRadioProxima() }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.Center) {
                 BotaoRadio(Icons.Filled.Bedtime, "Timer para dormir", 48.dp) { vm.saimoRadioTimer() }
-                Text(if (timer > 0) "$timer min" else "Timer", style = MaterialTheme.typography.labelSmall, color = if (timer > 0) Ambar else TextoSuave)
+                // timer ligado: os minutos aparecem num selo, sem aumentar a altura da fileira
+                if (timer > 0) {
+                    Text(
+                        "$timer",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF0F131A),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .background(Ambar, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
             BotaoRadio(Icons.Filled.Stop, "Parar", 48.dp) { vm.saimoRadioParar() }
         }
