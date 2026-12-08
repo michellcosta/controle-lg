@@ -740,7 +740,8 @@ private fun ControlesVolume(vm: AppViewModel) {
     ) {
         BotaoVolume(Icons.Filled.VolumeDown, "Diminuir volume", "Volume −", repetir = true) { vm.volumeDown() }
         BotaoVolume(
-            if (vol.muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+            // sempre o alto-falante cortado (igual ao controle principal); âmbar quando está mudo
+            Icons.Filled.VolumeOff,
             if (vol.muted) "Tirar do mudo" else "Mudo",
             if (vol.muted) "Sem som" else "Mudo · ${vol.volume}",
             tint = if (vol.muted) Ambar else Texto,
@@ -794,13 +795,19 @@ private fun BotaoVolume(
 /** Canal ao vivo: sobe/desce de canal, troca de fonte, favorito. */
 @Composable
 private fun ControlesAoVivo(vm: AppViewModel) {
+    // a TV manda qual fonte está tocando: o botão mostra "Fonte 2/3" (só quando há mais de uma)
+    val estado by vm.saimoEstado.collectAsState()
+    val tocando = estado?.optJSONObject("tocando")
+    val fonte = tocando?.optInt("fonte") ?: 0
+    val fontes = tocando?.optInt("fontes") ?: 0
+    val rotuloFonte = if (fontes > 1 && fonte > 0) "Fonte $fonte/$fontes" else "Fonte"
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Top,
     ) {
         BotaoRotulado(Icons.Filled.KeyboardArrowDown, "Canal anterior", "Canal −", 64.dp) { vm.saimoCanalAnterior() }
-        BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", "Fonte", 64.dp) { vm.saimoProximaFonte() }
+        BotaoRotulado(Icons.Filled.Autorenew, "Trocar de fonte", rotuloFonte, 64.dp) { vm.saimoProximaFonte() }
         BotaoRotulado(Icons.Filled.KeyboardArrowUp, "Próximo canal", "Canal +", 64.dp) { vm.saimoCanalProximo() }
     }
 }

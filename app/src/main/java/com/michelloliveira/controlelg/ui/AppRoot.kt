@@ -195,6 +195,8 @@ fun AppRoot(vm: AppViewModel) {
                 ModalBottomSheet(
                     onDismissRequest = { },
                     sheetState = estado,
+                    // o card não acompanha o dedo em nenhuma direção: só o Voltar o desce
+                    sheetGesturesEnabled = false,
                     // o card não reage a arrasto nem a toque fora: só o Voltar o desce
                     containerColor = Color(0xFF0F131A),
                     dragHandle = { Box(travaArrasto) { BottomSheetDefaults.DragHandle(color = Color(0xFF3A414C)) } },

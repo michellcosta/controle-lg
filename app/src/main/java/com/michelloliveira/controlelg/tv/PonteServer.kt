@@ -24,6 +24,8 @@ import java.util.Base64
 class PonteServer(
     private val token: String,
     private val aoTexto: (String) -> Unit,
+    /** IP da TV ativa: só ela entra na ponte (null = qualquer um). Evita a TV/navegador da troca anterior voltar sozinho. */
+    private val ipEsperado: () -> String? = { null },
     private val aoConexao: (Boolean) -> Unit,
 ) {
     private var servidor: ServerSocket? = null
@@ -48,6 +50,13 @@ class PonteServer(
     fun enviar(texto: String): Boolean {
         val c = atual ?: return false
         return c.enviarFrame(OP_TEXTO, texto.toByteArray(Charsets.UTF_8))
+    }
+
+    /** Solta só a conexão atual (o servidor e o token ficam): usado ao trocar de TV, para a nova poder entrar. */
+    fun soltarConexao() {
+        val c = atual
+        atual = null // antes de fechar: o encerramento não conta como "ponte caiu"
+        c?.fechar()
     }
 
     fun parar() {
@@ -149,6 +158,8 @@ class PonteServer(
                             if (!autenticado) {
                                 // primeiro frame tem que ser o hello com o token certo
                                 if (!texto.contains("\"hello\"") || !texto.contains("\"token\":\"$token\"")) break
+                                val esperado = ipEsperado()
+                                if (esperado != null && sock.inetAddress?.hostAddress != esperado) break
                                 autenticado = true
                                 sock.soTimeout = 0
                                 atual?.takeIf { it !== conn }?.fechar()

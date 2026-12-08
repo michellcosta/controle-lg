@@ -152,7 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ponte?.let { return it }
         val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
         ponteToken = bytes.joinToString("") { "%02x".format(it) }
-        val srv = PonteServer(ponteToken, ::aoTextoPonte) { ligada ->
+        val srv = PonteServer(ponteToken, ::aoTextoPonte, ipEsperado = { repo.tvIp }) { ligada ->
             ponteConectada.value = ligada
             if (!ligada) saimoEstado.value = null
         }
@@ -727,7 +727,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saimoEpisodioAnterior() = saimoOrdem("episodioAnterior", "Episódio anterior")
     fun saimoCanalProximo() = saimoOrdem("canalProximo", "Próximo canal")
     fun saimoCanalAnterior() = saimoOrdem("canalAnterior", "Canal anterior")
-    fun saimoProximaFonte() = saimoOrdem("proximaFonte", "Trocando de fonte")
+    /** Troca de fonte e avisa em qual ficou ("Fonte 2 de 3"), lendo o estado que a TV devolve. */
+    fun saimoProximaFonte() {
+        val antes = saimoEstado.value?.optJSONObject("tocando")
+        val fonteAntes = antes?.optInt("fonte") ?: 0
+        if ((antes?.optInt("fontes") ?: 0) == 1) {
+            voiceStatus.value = "Este canal tem só 1 fonte"
+            return
+        }
+        saimoOrdem("proximaFonte", "Trocando de fonte…")
+        viewModelScope.launch {
+            repeat(30) {
+                delay(300)
+                val t = saimoEstado.value?.optJSONObject("tocando")
+                val f = t?.optInt("fonte") ?: 0
+                if (t != null && f != 0 && f != fonteAntes) {
+                    voiceStatus.value = "Fonte $f de ${t.optInt("fontes")}"
+                    return@launch
+                }
+            }
+        }
+    }
     fun saimoFavoritar() = saimoOrdem("favoritar", "Favorito alternado")
     // ---- Rádios (NX Connect 2.4.0+): lista e controle pelo celular -----------
 
@@ -924,11 +944,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (eraAtual) { tv.disconnect(); apps.value = emptyList(); channels.value = emptyList() }
         repo.removerPerfil(id)
         recarregarPerfis()
-        if (eraAtual) { showApps.value = false; showSettings.value = false; discover() }
+        if (eraAtual) { soltarPonte(); showApps.value = false; showSettings.value = false; discover() }
+    }
+
+    /** A ponte é de uma TV só: ao trocar/remover a TV, solta a conexão para a nova poder entrar e o card não mostrar a TV antiga. */
+    private fun soltarPonte() {
+        ponte?.soltarConexao()
+        ponteConectada.value = false
+        saimoEstado.value = null
     }
 
     /** Troca para uma TV salva (IP novo se a descoberta achou outro). */
     fun trocarPara(id: String, ip: String? = null) {
+        soltarPonte()
         val p = repo.perfis.firstOrNull { it.id == id } ?: return
         modoAdicionar = false
         tv.disconnect()
@@ -946,6 +974,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Adicionar TV": desconecta e abre a busca, sem apagar as salvas. */
     fun adicionarTv() {
+        soltarPonte()
         tv.disconnect()
         apps.value = emptyList()
         channels.value = emptyList()
