@@ -236,12 +236,11 @@ private fun RegularConnectScreen(vm: AppViewModel) {
 
     // sem TV pareada, procura TVs na rede ao abrir
     LaunchedEffect(Unit) {
-        if (!vm.isPaired) {
-            vm.discover()
-        }
+        if (!vm.isPaired && vm.perfis.value.isEmpty()) vm.discover()
     }
 
-    val pairedWithSaved = vm.isPaired && vm.savedIp != null
+    val temPerfis = vm.perfis.collectAsState().value.isNotEmpty()
+    val pairedWithSaved = !temPerfis && vm.isPaired && vm.savedIp != null
 
     Box(
         Modifier
@@ -391,10 +390,11 @@ private fun RegularConnectScreen(vm: AppViewModel) {
                         modifier = Modifier.padding(top = 26.dp),
                     )
                 } else {
+                    TvsSalvasLista(vm)
                     DiscoverySection(
                         vm = vm,
                         discovering = discovering,
-                        found = found,
+                        found = found.filterNot { f -> vm.perfis.value.any { (it.uuid != null && it.uuid == f.uuid) || it.ip == f.ip } },
                         manualIp = manualIp,
                         onManualIpChange = { manualIp = it },
                     )

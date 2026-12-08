@@ -16,14 +16,14 @@ val ytApiKey: String = localProps.getProperty("YT_API_KEY", "")
 
 android {
     namespace = "com.michelloliveira.controlelg"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.michelloliveira.controlelg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10007
-        versionName = "1.0.7"
+        versionCode = 10012
+        versionName = "1.0.12"
         buildConfigField("String", "YT_API_KEY", "\"$ytApiKey\"")
     }
 
@@ -48,6 +48,15 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
     }
+    // APK com nome claro (controle-lg-1.0.9.apk) em vez de app-release.apk / app-debug.apk
+    applicationVariants.all {
+        val v = this
+        v.outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                if (v.buildType.name == "release") "controle-lg-${v.versionName}.apk"
+                else "controle-lg-${v.versionName}-${v.buildType.name}.apk"
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -62,10 +71,10 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.09.00")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha17")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
@@ -74,4 +83,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    testImplementation("junit:junit:4.13.2")
 }

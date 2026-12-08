@@ -3,7 +3,6 @@ package com.michelloliveira.controlelg.ui.components
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,8 +72,36 @@ fun pressHaptic(interactionSource: MutableInteractionSource) {
 }
 
 /**
- * Feedback de pressão com spring: o elemento encolhe quando pressionado
- * e volta com leve momentum — e dispara a vibração nativa de botão.
+ * Tempo ÚNICO de toda resposta ao toque do app (escala, brilho, quadrante do D-pad).
+ * Entra rápido (90 ms) para o botão "agarrar" no dedo na hora e volta mais devagar
+ * (200 ms), sempre com ease-out forte. Sem mola: em botão que se repete (volume, canal,
+ * setas) quicar cansa e atrasa o próximo toque.
+ */
+fun pressSpec(pressed: Boolean): androidx.compose.animation.core.AnimationSpec<Float> =
+    tween(if (pressed) 90 else 200, easing = EaseOut)
+
+/**
+ * Pressionado "para os olhos": um toque rápido solta em ~60 ms, antes de a animação de 90 ms
+ * chegar ao fim — o botão mal se mexia. Segura o estado por mais um instante depois de soltar.
+ */
+@Composable
+fun pressedVisivel(interactionSource: MutableInteractionSource): Boolean {
+    val pressed by interactionSource.collectIsPressedAsState()
+    var segurando by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed) {
+        if (pressed) {
+            segurando = true
+        } else {
+            delay(90)
+            segurando = false
+        }
+    }
+    return pressed || segurando
+}
+
+/**
+ * Feedback de pressão: o elemento encolhe quando pressionado e volta suave
+ * — e dispara a vibração nativa de botão.
  */
 @Composable
 fun Modifier.pressScale(
@@ -83,10 +110,10 @@ fun Modifier.pressScale(
     hapticOnPress: Boolean = true,
 ): Modifier {
     if (hapticOnPress) pressHaptic(interactionSource)
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressed = pressedVisivel(interactionSource)
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
+        animationSpec = pressSpec(pressed),
         label = "pressScale",
     )
     return this.graphicsLayer {
@@ -95,8 +122,11 @@ fun Modifier.pressScale(
     }
 }
 
+/** Intensidade ÚNICA do brilho de toque: igual em volume, canal, D-pad, pílulas… */
+const val PressGlowAlpha = 0.16f
+
 /**
- * Flash branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
+ * Brilho branco ao pressionar: overlay animado (alpha 0 → maxAlpha em 100ms)
  * — o botão "acende" em branco sob o dedo e apaga ao soltar.
  * O shape acompanha o botão (círculo, pílula…).
  */
@@ -104,13 +134,13 @@ fun Modifier.pressScale(
 fun PressGlow(
     interactionSource: MutableInteractionSource,
     modifier: Modifier = Modifier,
-    maxAlpha: Float = 0.7f,
+    maxAlpha: Float = PressGlowAlpha,
     shape: Shape = CircleShape,
 ) {
-    val pressed by interactionSource.collectIsPressedAsState()
+    val pressed = pressedVisivel(interactionSource)
     val alpha by animateFloatAsState(
         targetValue = if (pressed) maxAlpha else 0f,
-        animationSpec = tween(100, easing = EaseOut),
+        animationSpec = pressSpec(pressed),
         label = "pressGlow",
     )
     Box(modifier.background(Color.White.copy(alpha = alpha), shape))
