@@ -215,7 +215,7 @@ fun TvsSalvasLista(vm: AppViewModel) {
         modifier = Modifier.padding(top = 8.dp),
     )
     perfis.sortedByDescending { it.ultimoUso }.forEach { p ->
-        val hit = achadas.firstOrNull { (p.uuid != null && it.uuid == p.uuid) || it.ip == p.ip }
+        val hit = achadas.firstOrNull { vm.perfilDa(it)?.id == p.id }
         Row(
             Modifier
                 .fillMaxWidth()

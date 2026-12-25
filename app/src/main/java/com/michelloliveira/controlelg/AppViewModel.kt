@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.michelloliveira.controlelg.data.TvRepository
 import com.michelloliveira.controlelg.tv.DiscoveredTv
 import com.michelloliveira.controlelg.tv.PonteServer
+import com.michelloliveira.controlelg.tv.SemWifiException
 import com.michelloliveira.controlelg.tv.Lounge
 import com.michelloliveira.controlelg.tv.Ssdp
 import com.michelloliveira.controlelg.tv.TvApp
@@ -914,11 +915,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** true = pedir o nome da TV recém-conectada (obrigatório). */
     val pedirNome = MutableStateFlow(false)
     private var uuidPendente: String? = null
-    private var autoBusy = false
+    private var autoJob: kotlinx.coroutines.Job? = null
+    private var procuraJob: kotlinx.coroutines.Job? = null
+    /** a busca mais nova manda na tela: a anterior não apaga o resultado dela */
+    @Volatile private var buscaTvId = 0
+    /** por que a busca falhou (sem Wi-Fi…); null = buscou normalmente */
+    val erroBusca = MutableStateFlow<String?>(null)
     private var modoAdicionar = false
 
     /** Nome da TV em uso (apelido), ou o modelo se ainda não tiver perfil. */
     val nomeTvAtual: String? get() = perfis.value.firstOrNull { it.id == perfilAtualId.value }?.nome
+
+    /** Perfil salvo desta TV achada na rede; null = TV nova. */
+    fun perfilDa(tv: DiscoveredTv) = repo.perfilDa(tv)
+
+    /** A pessoa escolheu outra coisa: a conexão automática não pode passar por cima. */
+    private fun pararAutomatico() {
+        autoJob?.cancel()
+        procuraJob?.cancel()
+    }
 
     private fun recarregarPerfis() {
         perfis.value = repo.perfis
@@ -941,7 +956,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun apagarPerfil(id: String) {
         val eraAtual = repo.perfilAtualId == id
-        if (eraAtual) { tv.disconnect(); apps.value = emptyList(); channels.value = emptyList() }
+        if (eraAtual) { pararAutomatico(); tv.disconnect(); apps.value = emptyList(); channels.value = emptyList() }
         repo.removerPerfil(id)
         recarregarPerfis()
         if (eraAtual) { soltarPonte(); showApps.value = false; showSettings.value = false; discover() }
@@ -959,6 +974,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         soltarPonte()
         val p = repo.perfis.firstOrNull { it.id == id } ?: return
         modoAdicionar = false
+        pararAutomatico()
         tv.disconnect()
         apps.value = emptyList()
         channels.value = emptyList()
@@ -974,6 +990,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Adicionar TV": desconecta e abre a busca, sem apagar as salvas. */
     fun adicionarTv() {
+        pararAutomatico()
         soltarPonte()
         tv.disconnect()
         apps.value = emptyList()
@@ -992,35 +1009,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (outro local), procura na rede e liga na primeira TV salva encontrada.
      */
     fun autoConectar() {
-        if (autoBusy || waking.value || modoAdicionar) return
+        if (autoJob?.isActive == true || waking.value || modoAdicionar) return
         val salvos = repo.perfis
         if (salvos.isEmpty()) { if (repo.hasSavedTv) connectToSaved(); return }
-        autoBusy = true
-        viewModelScope.launch {
-            try {
-                val atual = repo.perfilAtual ?: salvos.maxByOrNull { it.ultimoUso }!!
-                if (atual.ip.isNotEmpty() && tv.probeAlive(atual.ip)) {
-                    repo.ativarPerfil(atual); recarregarPerfis()
-                    tv.connect(atual.ip)
-                    return@launch
-                }
-                discovering.value = true
-                val achadas = try { Ssdp.discover(getApplication(), 3000) } catch (_: Exception) { emptyList() }
-                discovered.value = achadas
-                discovering.value = false
-                val ordem = repo.perfis.sortedByDescending { it.ultimoUso }
-                for (p in ordem) {
-                    val hit = achadas.firstOrNull { (p.uuid != null && it.uuid == p.uuid) || it.ip == p.ip }
-                    if (hit != null) {
-                        repo.ativarPerfil(p, hit.ip); recarregarPerfis()
-                        tv.connect(hit.ip)
-                        return@launch
-                    }
-                }
-            } finally {
-                discovering.value = false
-                autoBusy = false
+        autoJob = viewModelScope.launch {
+            val atual = repo.perfilAtual ?: salvos.maxByOrNull { it.ultimoUso }!!
+            if (atual.ip.isNotEmpty() && tv.probeAlive(atual.ip)) {
+                repo.ativarPerfil(atual); recarregarPerfis()
+                tv.connect(atual.ip)
+                return@launch
             }
+            val achadas = procurarTvs(3000, sondar = false)
+            val (p, hit) = achadas
+                .mapNotNull { a -> repo.perfilDa(a)?.let { it to a } }
+                .maxByOrNull { it.first.ultimoUso } ?: return@launch
+            repo.ativarPerfil(p, hit.ip); recarregarPerfis()
+            tv.connect(hit.ip)
+        }
+    }
+
+    /** Busca na rede, mostrando cada TV assim que ela responde. */
+    private suspend fun procurarTvs(timeoutMs: Long, sondar: Boolean): List<DiscoveredTv> {
+        val id = ++buscaTvId
+        discovering.value = true
+        erroBusca.value = null
+        discovered.value = emptyList()
+        try {
+            return Ssdp.discover(getApplication(), timeoutMs, sondar) { parcial ->
+                if (id == buscaTvId) discovered.value = parcial
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (id == buscaTvId) {
+                erroBusca.value = (e as? SemWifiException)?.message
+                    ?: "A busca na rede falhou. Confira o Wi-Fi e tente de novo."
+            }
+            return emptyList()
+        } finally {
+            if (id == buscaTvId) discovering.value = false
         }
     }
 
@@ -1441,9 +1468,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun connectTo(ip: String) {
         val alvo = ip.trim()
         modoAdicionar = false
-        val uuid = discovered.value.firstOrNull { it.ip == alvo }?.uuid
+        pararAutomatico()
+        tv.disconnect() // larga qualquer tentativa em andamento com outra TV
+        val achada = discovered.value.firstOrNull { it.ip == alvo } ?: DiscoveredTv(alvo, null)
+        val uuid = achada.uuid
         viewModelScope.launch {
-            val salvo = repo.perfis.firstOrNull { (uuid != null && it.uuid == uuid) || it.ip == alvo }
+            val salvo = repo.perfilDa(achada)
             if (salvo != null) {
                 repo.ativarPerfil(salvo, alvo)
             } else if (repo.perfilAtualId != null || alvo != repo.tvIp) {
@@ -1459,17 +1489,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun discover() {
-        if (discovering.value) return
-        viewModelScope.launch {
-            discovering.value = true
-            discovered.value = emptyList()
-            discovered.value = try {
-                Ssdp.discover(getApplication())
-            } catch (_: Exception) {
-                emptyList()
-            }
-            discovering.value = false
-        }
+        procuraJob?.cancel()
+        procuraJob = viewModelScope.launch { procurarTvs(5000, sondar = true) }
     }
 
     /** Envia o código numérico exibido na TV (pareamento PIN) */
@@ -1506,6 +1527,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 while (!wakingCancelled && attempts < 4) {
                     if (macs.isNotEmpty()) Wol.wake(macs, ip)
                     delay(1200)
+                    if (wakingCancelled) break
                     tv.connect(ip)
                     if (tv.state.value is TvConnectionState.Connected) {
                         // conectou em espera (Quick Start+): acende a tela

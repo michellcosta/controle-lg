@@ -394,7 +394,8 @@ private fun RegularConnectScreen(vm: AppViewModel) {
                     DiscoverySection(
                         vm = vm,
                         discovering = discovering,
-                        found = found.filterNot { f -> vm.perfis.value.any { (it.uuid != null && it.uuid == f.uuid) || it.ip == f.ip } },
+                        found = found.filter { vm.perfilDa(it) == null },
+                        soSalvas = found.isNotEmpty(),
                         manualIp = manualIp,
                         onManualIpChange = { manualIp = it },
                     )
@@ -409,13 +410,16 @@ private fun RegularConnectScreen(vm: AppViewModel) {
 private fun DiscoverySection(
     vm: AppViewModel,
     discovering: Boolean,
+    /** TVs novas (as salvas aparecem na lista de cima) */
     found: List<com.michelloliveira.controlelg.tv.DiscoveredTv>,
+    /** alguma TV respondeu, mesmo que já salva */
+    soSalvas: Boolean,
     manualIp: String,
     onManualIpChange: (String) -> Unit,
 ) {
+    val erro by vm.erroBusca.collectAsState()
     if (discovering) {
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             Spacer(Modifier.width(12.dp))
             Text(
@@ -426,7 +430,13 @@ private fun DiscoverySection(
         }
     } else if (found.isEmpty()) {
         Text(
-            "Nenhuma TV encontrada.\nVerifique se a TV está ligada e na mesma Wi-Fi do celular.",
+            erro ?: if (soSalvas) {
+                "Nenhuma TV nova encontrada.\nSó respondeu TV que você já salvou."
+            } else {
+                "Nenhuma TV encontrada.\nVerifique se a TV está ligada e na mesma Wi-Fi do celular.\n" +
+                    "O app controla só TVs LG com webOS."
+            },
+            modifier = Modifier.padding(top = 14.dp),
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
             color = Color(0xFFC9D1DC),
@@ -434,7 +444,9 @@ private fun DiscoverySection(
         OutlinedButton(onClick = { vm.discover() }, modifier = Modifier.padding(top = 12.dp)) {
             Text("Procurar de novo")
         }
-    } else {
+    }
+    // cada TV aparece assim que responde, mesmo com a busca ainda rodando
+    if (found.isNotEmpty()) {
         Text(
             "TVs encontradas",
             style = MaterialTheme.typography.titleMedium,
@@ -468,7 +480,7 @@ private fun DiscoverySection(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            "TV LG webOS",
+                            tvFound.nome ?: "TV LG webOS",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White,
                         )
@@ -481,8 +493,10 @@ private fun DiscoverySection(
                 }
             }
         }
-        TextButton(onClick = { vm.discover() }, modifier = Modifier.padding(top = 8.dp)) {
-            Text("Procurar de novo", color = Color(0xFF8B96A5))
+        if (!discovering) {
+            TextButton(onClick = { vm.discover() }, modifier = Modifier.padding(top = 8.dp)) {
+                Text("Procurar de novo", color = Color(0xFF8B96A5))
+            }
         }
     }
 

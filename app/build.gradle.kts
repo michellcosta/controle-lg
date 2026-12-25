@@ -22,8 +22,8 @@ android {
         applicationId = "com.michelloliveira.controlelg"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10012
-        versionName = "1.0.12"
+        versionCode = 10013
+        versionName = "1.0.13"
         buildConfigField("String", "YT_API_KEY", "\"$ytApiKey\"")
     }
 
@@ -63,6 +63,10 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    lint {
+        // esta checagem trava o lint com o Kotlin atual (bug dela); o app não usa LiveData
+        disable += "NullSafeMutableLiveData"
     }
     buildFeatures {
         compose = true

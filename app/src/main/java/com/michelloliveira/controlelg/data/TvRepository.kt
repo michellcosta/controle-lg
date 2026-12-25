@@ -1,6 +1,7 @@
 package com.michelloliveira.controlelg.data
 
 import android.content.Context
+import com.michelloliveira.controlelg.tv.DiscoveredTv
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -70,6 +71,10 @@ class TvRepository(context: Context) {
         val tls: Boolean,
         val ultimoUso: Long,
     )
+
+    /** Perfil salvo desta TV achada na rede; null = TV nova. */
+    fun perfilDa(tv: DiscoveredTv): TvPerfil? = perfis.firstOrNull { it.uuid != null && it.uuid == tv.uuid }
+        ?: perfis.firstOrNull { it.ip == tv.ip && (it.uuid == null || tv.uuid == null) }
 
     var perfis: List<TvPerfil>
         get() {
@@ -156,7 +161,7 @@ class TvRepository(context: Context) {
     fun iniciarTvNova(ip: String) {
         prefs.edit()
             .remove(KEY_CLIENT_KEY).remove(KEY_PAIRED).remove(KEY_MACS).remove(KEY_MODEL)
-            .putString(KEY_IP, ip).remove(KEY_PERFIL_ATUAL)
+            .remove(KEY_TLS).putString(KEY_IP, ip).remove(KEY_PERFIL_ATUAL)
             .apply()
     }
 
