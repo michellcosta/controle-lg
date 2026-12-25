@@ -24,7 +24,7 @@ import java.io.IOException
  * código de versão maior, baixa e instala via PackageInstaller.
  *
  * Formato da tag da release: vX.Y.Z — o código (X*10000+Y*100+Z) é comparado
- * com o versionCode instalado; anexe o `app-release.apk` como asset.
+ * com o versionCode instalado; anexe o `controle-lg-X.Y.Z.apk` como asset.
  */
 object Updates {
 
@@ -112,6 +112,13 @@ object Updates {
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL,
                 )
                 params.setAppPackageName(ctx.packageName)
+                // Android 12+: quando este app já é o instalador do próprio app, a
+                // atualização é feita sem a janela "Quer atualizar este app?".
+                if (Build.VERSION.SDK_INT >= 31) {
+                    params.setRequireUserAction(
+                        PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED,
+                    )
+                }
                 id = installer.createSession(params)
                 installer.openSession(id).use { session ->
                     withContext(Dispatchers.IO) {

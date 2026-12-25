@@ -3,7 +3,9 @@ package com.michelloliveira.controlelg.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import com.michelloliveira.controlelg.ui.components.PillButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -48,68 +54,76 @@ import com.michelloliveira.controlelg.ui.theme.buttonGradient
 fun AppPickerOverlay(vm: AppViewModel) {
     val apps by vm.apps.collectAsState()
     val selected by vm.pickerSelected.collectAsState()
+    val ordem = selected.toList()
 
     Column(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(16.dp)
+            .padding(horizontal = 16.dp)
+            .padding(top = 6.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { vm.closeAppPicker() }) {
                 Icon(Icons.Filled.Close, contentDescription = "Fechar sem salvar")
             }
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("Apps da barra inicial", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${selected.size}/3 escolhidos · toque para marcar",
+                    "Até 3 · o número é a ordem na tela",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF9AA3AE),
                 )
             }
+            Text(
+                "${ordem.size}/3",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (ordem.size >= 3) Color(0xFF7DFFB3) else Color(0xFF9AA3AE),
+                modifier = Modifier.padding(end = 8.dp),
+            )
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
         LazyColumn(
             Modifier
                 .weight(1f)
                 .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 8.dp),
         ) {
-            itemsIndexed(apps, key = { _, app -> app.id }) { _, app ->
-                val isSelected = selected.contains(app.id)
+            itemsIndexed(apps, key = { _, app -> app.id }, contentType = { _, _ -> "app" }) { _, app ->
+                val posicao = ordem.indexOf(app.id)
+                val isSelected = posicao >= 0
+                val forma = RoundedCornerShape(18.dp)
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .background(buttonGradient(), forma)
+                        .border(1.dp, Stroke, forma)
                         .clickable { vm.togglePickerApp(app.id) }
-                        .padding(vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    // ícone quadrado dentro de um quadrado arredondado: nada vaza para fora da moldura
                     Box(
-                        Modifier.size(44.dp),
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0x14FFFFFF)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .background(buttonGradient(), CircleShape)
-                                .border(1.dp, Stroke, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AsyncImage(
-                                model = app.icon,
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .padding(4.dp),
-                            )
-                        }
+                        AsyncImage(
+                            model = app.icon,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(44.dp),
+                        )
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(14.dp))
                     Text(
                         app.title,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -117,24 +131,23 @@ fun AppPickerOverlay(vm: AppViewModel) {
                     Spacer(Modifier.width(12.dp))
                     Box(
                         Modifier
-                            .size(24.dp)
+                            .size(28.dp)
                             .background(
                                 if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                 CircleShape,
                             )
                             .border(
                                 1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else Stroke,
+                                if (isSelected) MaterialTheme.colorScheme.primary else Color(0x33FFFFFF),
                                 CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (isSelected) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = "Selecionado",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp),
+                            Text(
+                                "${posicao + 1}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
                             )
                         }
                     }
@@ -142,13 +155,15 @@ fun AppPickerOverlay(vm: AppViewModel) {
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = { vm.savePickerApps() },
-            enabled = selected.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth(),
+        Spacer(Modifier.height(4.dp))
+        PillButton(
+            onClick = { if (ordem.isNotEmpty()) vm.savePickerApps() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (ordem.isNotEmpty()) 1f else 0.45f),
+            heightDp = 52.dp,
         ) {
-            Text("Salvar favoritos")
+            Text("Salvar favoritos", style = MaterialTheme.typography.labelLarge, color = Color(0xFFE6EAF0))
         }
     }
 }

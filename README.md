@@ -17,7 +17,7 @@ App nativo Android (Kotlin + Jetpack Compose) que transforma qualquer celular da
 
 ## Como instalar (cada celular da família)
 
-1. Copie o APK (`app/build/outputs/apk/debug/app-debug.apk`) por WhatsApp/Drive/USB
+1. Copie o APK (`app/build/outputs/apk/release/controle-lg-<versão>.apk`) por WhatsApp/Drive/USB
 2. No celular, abra o APK e permita "instalar de fontes desconhecidas" (Android pedirá uma vez)
 3. Abra o app — ele procura a TV na rede Wi-Fi automaticamente
 4. Toque na TV encontrada → **um diálogo aparece na tela da TV → aceite ("Sim")**
@@ -59,7 +59,7 @@ Requisitos: JDK 17+, Android SDK (platform 35 + build-tools 35), Gradle 8.9 (use
 gradlew.bat assembleDebug
 ```
 
-APK gerado em `app/build/outputs/apk/debug/app-debug.apk`.
+APK gerado em `app/build/outputs/apk/release/controle-lg-<versão>.apk`.
 
 ## Notas técnicas
 

@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -116,10 +117,11 @@ fun AppsScreen(vm: AppViewModel) {
                                 .crossfade(160)
                                 .build(),
                             contentDescription = app.title,
-                            contentScale = ContentScale.Fit,
+                            // a capa preenche o círculo (cortada nele), sem sobrar para fora
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(60.dp)
-                                .padding(4.dp),
+                                .clip(CircleShape),
                         )
                     }
                     Spacer(Modifier.height(6.dp))

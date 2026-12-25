@@ -48,6 +48,7 @@ object Wol {
             }
 
             DatagramSocket().use { socket ->
+                RedeLocal.prender(socket) // senão, com VPN, o pacote não chega à rede da TV
                 socket.broadcast = true
                 repeat(repeats) {
                     for (macBytes in allMacs) {

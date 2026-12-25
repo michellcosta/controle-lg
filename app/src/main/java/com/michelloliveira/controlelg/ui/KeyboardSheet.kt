@@ -1,8 +1,6 @@
 package com.michelloliveira.controlelg.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -24,7 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,12 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.michelloliveira.controlelg.AppViewModel
 import com.michelloliveira.controlelg.tv.TvConnectionState
+import com.michelloliveira.controlelg.ui.components.PillButton
 import com.michelloliveira.controlelg.ui.components.hapticTap
 
 /** Conteúdo do bottom sheet "Digitar na TV" */
@@ -59,15 +60,14 @@ fun KeyboardSheetContent(vm: AppViewModel) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(32.dp),
+                    .height(40.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { vm.closeKeyboardSheet() }) {
-                    Icon(Icons.Filled.Keyboard, contentDescription = "Fechar teclado")
-                }
+                Icon(Icons.Filled.Keyboard, contentDescription = null, tint = Color(0xFF9AA3AE), modifier = Modifier.padding(end = 10.dp))
                 Text(
-                    "Digitar na TV — ao vivo",
+                    "Digitar na TV",
                     style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFFE6EAF0),
                 )
             }
         },
@@ -142,7 +142,18 @@ fun KeyboardSheet(
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = connected,
-            placeholder = { Text("O texto aparece na TV ao digitar…") },
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Color(0xFF141922),
+                unfocusedContainerColor = Color(0xFF141922),
+                disabledContainerColor = Color(0xFF141922),
+                focusedBorderColor = Color(0x33FFFFFF),
+                unfocusedBorderColor = Color(0x14FFFFFF),
+                cursorColor = Color.White,
+                focusedTextColor = Color(0xFFE6EAF0),
+                unfocusedTextColor = Color(0xFFE6EAF0),
+            ),
+            placeholder = { Text("O texto aparece na TV ao digitar…", color = Color(0xFF9AA3AE)) },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
@@ -164,6 +175,7 @@ fun KeyboardSheet(
                     Icon(
                         Icons.AutoMirrored.Filled.Backspace,
                         contentDescription = "Apagar 1 letra na TV",
+                        tint = Color(0xFF9AA3AE),
                     )
                 }
             },
@@ -174,39 +186,22 @@ fun KeyboardSheet(
                 .padding(top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // botão Enter
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = connected,
-                    ) { buzz(); onEnter() },
+            PillButton(
+                onClick = { if (connected) { buzz(); onEnter() } },
+                modifier = Modifier.weight(1f).alpha(if (connected) 1f else 0.4f),
+                heightDp = 52.dp,
             ) {
-                Row(
-                    Modifier.align(Alignment.CenterVertically),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("Enter na TV", color = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = Color(0xFFE6EAF0), modifier = Modifier.size(20.dp))
+                    Text("Enter na TV", style = MaterialTheme.typography.labelLarge, color = Color(0xFFE6EAF0))
                 }
             }
         }
         Text(
-            "Dica: abra um campo de busca na TV (YouTube, Saimo TV…) e digite aqui — o texto entra ao vivo.",
+            "Dica: abra um campo de busca na TV (YouTube, NX Connect…) e digite aqui — o texto entra ao vivo.",
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 10.dp),
+            color = Color(0xFF9AA3AE),
+            modifier = Modifier.padding(top = 12.dp),
         )
     }
 }
